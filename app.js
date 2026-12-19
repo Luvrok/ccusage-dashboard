@@ -565,17 +565,11 @@
     };
     add('input', 'input', p.input);
     add('output', 'output', p.output);
-    const cacheRows = [];
-    const addCache = (cls, label, value) => {
-      if (value > 0) {
-        cacheRows.push(`<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
-      }
-    };
-    addCache('cache', 'cache read', p.cacheRead);
-    addCache('write', 'cache write', p.cacheWrite);
-    const cache = cacheRows.length
-      ? `${cacheRows.join('')}<div class="tt-note">cache is not included in the bars</div>`
-      : '';
+    const cacheRows = [
+      ['cache', 'cache read', p.cacheRead],
+      ['write', 'cache write', p.cacheWrite],
+    ].map(([cls, label, value]) => `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
+    const cache = `${cacheRows.join('')}<div class="tt-note">cache is not included in the bars</div>`;
     const providers = state.selectedProvider === 'all'
       ? p.providers
           .filter((a) => num(a.total) > 0)
