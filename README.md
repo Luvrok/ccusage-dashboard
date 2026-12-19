@@ -61,9 +61,13 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   (Today vs yesterday, 7 days vs last week, 30 days vs the prior 30 days; All
   time shows average tokens per active day). Click a card to choose the period
   used by the model panel.
-- **Provider filter**: `all`, `opencode`, `pi`, or any other agent ccusage
-  detects. ccusage exposes per-agent usage with `--by-agent`; it has no API
-  provider field, so agents are presented as providers.
+- **Provider filter**: `All providers`, individual OpenCode providers such as
+  `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`, `openrouter`,
+  `google`, plus `pi`. ccusage itself only exposes per-agent usage
+  (`opencode`, `pi`), so the server reads OpenCode's local SQLite database
+  read-only to attribute OpenCode usage to its `providerID`, scaled to the
+  ccusage totals for each day and model. If the database is unavailable the
+  filter falls back to the agent-level split (`opencode`, `pi`).
 - **A chart that shows fresh work**: cache reads are usually ~99% of the volume,
   so bars stack input, output and cache writes, with a 7-day rolling average
   line. Cache reads stay in the cards, the model table and the hover tooltip.
@@ -75,9 +79,10 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
 - **Localhost and bounded disk use**: the server runs ccusage at most once per
   60 seconds, caches the snapshot in memory and writes nothing to disk.
   ccusage only keeps its fixed pricing cache under `~/.cache/ccusage`.
-- **Low dependency surface**: zero Python packages, zero npm packages in the
-  app, no frontend build. The only moving part is `ccusage`, pinned in the
-  Dockerfile and by `flake.lock`.
+- **Low dependency surface**: Python standard library only (including
+  `sqlite3` for the OpenCode provider lookup), zero third-party Python
+  packages, zero npm packages in the app, no frontend build. The only moving
+  part is `ccusage`, pinned in the Dockerfile and by `flake.lock`.
 
 The interface uses `Noto Sans` for text and `JetBrains Mono` for numbers, the
 same fonts as the author's desktop, with sensible fallbacks. Nothing is
@@ -93,6 +98,12 @@ downloaded by the page; install those fonts locally for the exact look.
 | `--ttl-seconds` | `CACHE_TTL_SECONDS` | `60` | how long a snapshot stays in memory |
 | `--allowed-hosts` | `ALLOWED_HOSTS` | loopback names + bind host | extra comma-separated `Host` names |
 
+Provider attribution reads OpenCode's database read-only from
+`${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db` (falling back to
+`opencode-stable.db`). `OPENCODE_DB` can point to a specific database file.
+The same `OPENCODE_DATA_DIR` variable is also used by ccusage; `pi` usage comes
+from ccusage directly.
+
 Endpoints: `GET /`, `GET /api/usage`, `GET /healthz`. Only `GET` and `HEAD` are
 accepted.
 
@@ -100,7 +111,9 @@ accepted.
 
 - One `ccusage --json --all --by-agent` call at most per TTL. Reloading within
   the window serves the cached snapshot and does not spawn ccusage again.
-- The server writes no files and keeps no history. ccusage itself maintains a
+- The server writes no files and keeps no history. The OpenCode lookup is a
+  fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`); its result
+  is merged with the ccusage snapshot in memory. ccusage itself maintains a
   fixed pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB,
   rewritten in place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count

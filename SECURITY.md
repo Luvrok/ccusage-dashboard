@@ -24,12 +24,21 @@ reviewed.
 
 ### Injection
 
-- **No SQL**: the application contains no SQL code and no database driver. It
-  runs `ccusage --json --all --by-agent` and reads JSON. There is no SQL
-  injection surface in this project. ccusage itself reads local SQLite files
-  with fixed queries.
+- **SQL**: there is no request-driven SQL and no query built from user input.
+  The provider filter needs per-provider attribution, so the server runs one
+  fixed, constant SQL query against OpenCode's local `opencode.db` (opened
+  read-only with `mode=ro` and `PRAGMA query_only=ON`) using Python's standard
+  `sqlite3` module. The database path comes only from operator environment
+  (`OPENCODE_DATA_DIR` / `OPENCODE_DB`), never from HTTP input. Token counts
+  are coerced to integers, names are cleaned, and the connection is closed
+  immediately. Provider attribution can be disabled by pointing
+  `OPENCODE_DB` at a missing file: the server then falls back to the ccusage
+  agent split (`opencode`, `pi`).
+- ccusage itself is run as `ccusage --json --all --by-agent` and its JSON is
+  validated before use.
 - **No command injection**: ccusage is launched with `subprocess.run` and a
-  fixed argument list, `shell=False`. No request data reaches the command line.
+  fixed argument list, `shell=False`. No request data reaches the command line
+  or the SQLite query.
 - **Path traversal**: static files are served from an exact allowlist (`/`,
   `/index.html`, `/app.js`, `/style.css`, `/favicon.svg`). The URL path is
   looked up in that map; query strings are ignored; there is no `..` join or
@@ -55,11 +64,11 @@ reviewed.
   are inserted as escaped text and as escaped `title` / `data-*` attributes.
   Elements that only contain plain text (`dialogTitle`, `modelLabel` text,
   `statusText`, error banner text) use `textContent` or escaped templates.
-- **Server-side normalisation**: model/agent names from ccusage are stripped of
-  non-printable characters, joined to one line and truncated to 100–200
-  characters before leaving the API. Dates are validated against
-  `YYYY-MM-DD`; numeric fields are coerced with safe converters. The API never
-  reflects arbitrary request data in its responses.
+- **Server-side normalisation**: model and provider names from ccusage and
+  the OpenCode database are stripped of non-printable characters, joined to one
+  line and truncated to 100–200 characters before leaving the API. Dates are
+  validated against `YYYY-MM-DD`; numeric fields are coerced with safe
+  converters. The API never reflects arbitrary request data in its responses.
 
 ### Headers and information disclosure
 
@@ -91,7 +100,7 @@ path if it was not found, which is local configuration), not stack traces.
   Logs go to stderr with control characters removed and lines truncated to 300
   characters.
 - **Bounded payloads**: only compacted daily fields are sent (token counts,
-  costs, model and agent names); API response size scales with the number of
+  costs, model and provider names); API response size scales with the number of
   days and models, not with user input.
 - **No request body parsing**: no JSON/XML uploads or form endpoints.
 
@@ -122,5 +131,11 @@ Checked locally against a running instance:
 - `/../server.py`, `/%2e%2e/server.py`, `/nope` → `404`.
 - Missing `ccusage` binary → `502` JSON error and an English banner in the page.
 - Second `/api/usage` request within the TTL → `cached: true`, no ccusage run.
-- Model/agent names containing `<script>` markup are escaped in the rendered
-  page and dialog.
+- Model and provider names containing `<script>` markup are escaped in the
+  rendered page and dialog.
+- Provider attribution: fixed read-only query against OpenCode's SQLite
+  database; with `OPENCODE_DB` pointing to a missing file the server falls back
+  to the agent split (`opencode`, `pi`). With the database mounted read-only in
+  Docker (Podman `--userns=keep-id`) and in the Nix package, the provider list
+  includes `opencode-go`, `opencode`, `llama-swap`, `pi` and the other detected
+  providers; provider token sums equal the ccusage daily totals.

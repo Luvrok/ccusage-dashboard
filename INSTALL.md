@@ -22,6 +22,9 @@ Edit `docker-compose.yml` if your config lives elsewhere:
 - `~/.local/share/opencode` → `/data/opencode:ro` with `OPENCODE_DATA_DIR=/data/opencode`
 - `~/.pi/agent` → `/data/pi-agent:ro` with `PI_AGENT_DIR=/data/pi-agent`
 - If you do not use pi-agent, remove that mount and env variable.
+- The OpenCode directory contains `opencode.db` and is read by ccusage plus
+  (read-only, for the provider filter) by the dashboard itself. The mount must
+  be readable by the container user; keep `:ro`.
 - ccusage also auto-detects other supported agents (Claude Code, Codex, etc.)
   from their usual home directories. Mount those read-only under
   `/home/dashboard/...` if you want them included, or skip them.
@@ -201,5 +204,11 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
 - **Docker shows an empty dashboard**: mount the agent data directories to
   `/data/opencode` and `/data/pi-agent` (read-only) and set
   `OPENCODE_DATA_DIR` / `PI_AGENT_DIR` accordingly.
+- **Provider list only shows `opencode` and `pi`**: the OpenCode database was
+  not readable (or the schema is new), so the dashboard fell back to the
+  ccusage agent split. Check that `OPENCODE_DATA_DIR` points to the directory
+  containing `opencode.db` and that the service user can read it (use
+  `--userns=keep-id` for rootless Podman). You can override the exact file with
+  `OPENCODE_DB=/path/to/opencode.db`.
 - **Cost is missing for some models**: local models have no LiteLLM price.
   They are counted in tokens and marked "no price".

@@ -6,17 +6,23 @@ The page fetches /api/usage; the server runs ccusage at most once per TTL
 nothing to disk. ccusage itself maintains a fixed pricing cache under
 ~/.cache/ccusage (two files, rewritten in place).
 
+The only extra read is OpenCode's local SQLite database, opened read-only
+with fixed SQL, to split OpenCode usage by provider. If it is unavailable the
+provider filter falls back to the ccusage agent split.
+
 Security model: read-only GET/HEAD server, fixed static file allowlist, fixed
-ccusage argv without a shell, in-memory TTL cache, Host header validation,
-and no authentication. Run it on loopback or behind an authenticating reverse
-proxy. See SECURITY.md.
+ccusage argv without a shell, fixed read-only OpenCode query, in-memory TTL
+cache, Host header validation, and no authentication. Run it on loopback or
+behind an authenticating reverse proxy. See SECURITY.md.
 """
 
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -42,6 +48,22 @@ CSP = (
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+OPENCODE_QUERY = """
+SELECT
+  json_extract(data, '$.model.providerID'),
+  json_extract(data, '$.model.id'),
+  json_extract(data, '$.time.created'),
+  COALESCE(json_extract(data, '$.tokens.input'), 0),
+  COALESCE(json_extract(data, '$.tokens.output'), 0),
+  COALESCE(json_extract(data, '$.tokens.reasoning'), 0),
+  COALESCE(json_extract(data, '$.tokens.cache.read'), 0),
+  COALESCE(json_extract(data, '$.tokens.cache.write'), 0)
+FROM session_message
+WHERE type IN ('assistant', 'compaction')
+  AND json_extract(data, '$.tokens') IS NOT NULL
+"""
 
 
 def as_int(value):
@@ -120,7 +142,280 @@ def compact_day(row):
     }
 
 
+def provider_label(provider_id):
+    name = clean_label(provider_id or "unknown", limit=100)
+    # older OpenCode builds stored a generated UUID as providerID; keep the
+    # history visible under one readable bucket instead of raw ids
+    if UUID_RE.match(name):
+        return "legacy"
+    return name
+
+
+def opencode_db_path():
+    override = os.environ.get("OPENCODE_DB")
+    if override:
+        return Path(override)
+    data_dir = os.environ.get("OPENCODE_DATA_DIR")
+    if data_dir:
+        base = Path(data_dir)
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base = (Path(xdg) if xdg else Path.home() / ".local" / "share") / "opencode"
+    for name in ("opencode.db", "opencode-stable.db"):
+        candidate = base / name
+        if candidate.is_file():
+            return candidate
+    return base / "opencode.db"
+
+
+def load_opencode_provider_usage():
+    """Read OpenCode's SQLite database read-only for provider attribution.
+
+    Returns {date: {model: {provider: {input, output, cacheRead, cacheWrite,
+    reasoning}}}} or None when the database is unavailable or unreadable.
+    Only fixed SQL is used; no request data reaches the query.
+    """
+    path = opencode_db_path()
+    if not path.is_file():
+        return None
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return None
+    try:
+        con.execute("PRAGMA query_only = ON")
+        rows = con.execute(OPENCODE_QUERY).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+    usage = {}
+    for provider, model, created, inp, out, reasoning, cache_read, cache_write in rows:
+        try:
+            created = int(created)
+        except (TypeError, ValueError):
+            continue
+        if created <= 0:
+            continue
+        try:
+            day = dt.datetime.fromtimestamp(created / 1000.0).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            continue
+        values = (
+            as_int(inp),
+            as_int(out),
+            as_int(cache_read),
+            as_int(cache_write),
+            as_int(reasoning),
+        )
+        if not any(values):
+            continue
+        model_map = usage.setdefault(day, {}).setdefault(clean_label(model or "unknown"), {})
+        pid = provider_label(provider)
+        current = model_map.get(pid)
+        if current is None:
+            model_map[pid] = {
+                "input": values[0],
+                "output": values[1],
+                "cacheRead": values[2],
+                "cacheWrite": values[3],
+                "reasoning": values[4],
+            }
+        else:
+            for key, value in zip(
+                ("input", "output", "cacheRead", "cacheWrite", "reasoning"), values
+            ):
+                current[key] += value
+    return usage
+
+
+def allocate_int(total, weights):
+    """Split an integer by weights with exact sum (largest remainder)."""
+    keys = list(weights)
+    out = {key: 0 for key in keys}
+    if total <= 0 or not keys:
+        return out
+    clean = {key: max(0, weights[key]) for key in keys}
+    weight_sum = sum(clean.values())
+    if weight_sum <= 0:
+        return out
+    raw = {key: total * clean[key] / weight_sum for key in keys}
+    base = {key: int(math.floor(raw[key])) for key in keys}
+    remainder = total - sum(base.values())
+    order = sorted(
+        keys,
+        key=lambda key: (raw[key] - base[key], clean[key]),
+        reverse=True,
+    )
+    for key in order[:remainder]:
+        base[key] += 1
+    return base
+
+
+def provider_from_agent(agent):
+    return {
+        "name": agent["name"],
+        "total": agent["total"],
+        "input": agent["input"],
+        "output": agent["output"],
+        "cacheRead": agent["cacheRead"],
+        "cacheWrite": agent["cacheWrite"],
+        "cost": agent["cost"],
+        "models": [dict(model) for model in agent.get("models") or []],
+    }
+
+
+def attribute_opencode(agent, db_day):
+    """Split one ccusage OpenCode day across OpenCode providers.
+
+    ccusage does not expose providerID, so the per-provider shares come from
+    OpenCode's own database and are scaled to the ccusage model/category
+    totals for the same local day. That keeps provider-filtered sums equal to
+    the ccusage totals while preserving the provider distribution.
+    """
+    models = agent.get("models") or []
+    if not models or not db_day:
+        return None
+
+    slices = {}
+    reasoning_weights = {}
+    mapped_any = False
+
+    def slice_for(name):
+        current = slices.get(name)
+        if current is None:
+            current = {
+                "name": name,
+                "total": 0,
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "cost": 0.0,
+                "models": [],
+            }
+            slices[name] = current
+        return current
+
+    for model in models:
+        model_name = model["name"]
+        db_models = db_day.get(model_name) or {}
+        active = {
+            provider: values
+            for provider, values in db_models.items()
+            if any(
+                values[key] > 0
+                for key in ("input", "output", "cacheRead", "cacheWrite", "reasoning")
+            )
+        }
+        if not active or not any(
+            model[key] > 0 for key in ("input", "output", "cacheRead", "cacheWrite")
+        ):
+            if any(model[key] > 0 for key in ("input", "output", "cacheRead", "cacheWrite")):
+                target = slice_for("unknown")
+                entry = {
+                    "name": model_name,
+                    "input": model["input"],
+                    "output": model["output"],
+                    "cacheRead": model["cacheRead"],
+                    "cacheWrite": model["cacheWrite"],
+                    "cost": model["cost"],
+                    "missingPricing": model["missingPricing"],
+                }
+                target["models"].append(entry)
+                for key in ("input", "output", "cacheRead", "cacheWrite"):
+                    target[key] += model[key]
+                    target["total"] += model[key]
+                target["cost"] += model["cost"]
+            continue
+
+        mapped_any = True
+        for provider, values in active.items():
+            reasoning_weights[provider] = reasoning_weights.get(provider, 0) + as_int(
+                values.get("reasoning")
+            )
+
+        allocated = {}
+        for key in ("input", "output", "cacheRead", "cacheWrite"):
+            weights = {provider: values[key] for provider, values in active.items()}
+            allocated[key] = allocate_int(as_int(model[key]), weights)
+
+        weights = {
+            provider: sum(
+                max(0, values[key])
+                for key in ("input", "output", "cacheRead", "cacheWrite")
+            )
+            for provider, values in active.items()
+        }
+        weight_sum = sum(weights.values())
+        costs = {provider: 0.0 for provider in active}
+        if weight_sum > 0 and model["cost"]:
+            for provider in active:
+                costs[provider] = model["cost"] * weights[provider] / weight_sum
+
+        for provider in active:
+            allocated_tokens = {
+                key: allocated[key].get(provider, 0)
+                for key in ("input", "output", "cacheRead", "cacheWrite")
+            }
+            if not any(allocated_tokens.values()) and not costs[provider]:
+                continue
+            target = slice_for(provider)
+            entry = {
+                "name": model_name,
+                "input": allocated_tokens["input"],
+                "output": allocated_tokens["output"],
+                "cacheRead": allocated_tokens["cacheRead"],
+                "cacheWrite": allocated_tokens["cacheWrite"],
+                "cost": costs[provider],
+                "missingPricing": model["missingPricing"],
+            }
+            target["models"].append(entry)
+            for key in ("input", "output", "cacheRead", "cacheWrite"):
+                target[key] += allocated_tokens[key]
+                target["total"] += allocated_tokens[key]
+            target["cost"] += costs[provider]
+
+    if not mapped_any or not slices:
+        return None
+
+    # ccusage totalTokens also carries reasoning tokens, which are not part of
+    # model breakdown categories; put that difference on the providers that
+    # produced it.
+    categories_sum = sum(item["total"] for item in slices.values())
+    extra = max(0, as_int(agent["total"]) - categories_sum)
+    if extra > 0:
+        weights = {
+            name: reasoning_weights.get(name, 0) or item["total"]
+            for name, item in slices.items()
+        }
+        allocation = allocate_int(extra, weights)
+        for name, value in allocation.items():
+            slices[name]["total"] += value
+
+    return list(slices.values())
+
+
+def build_providers_for_day(day, db_day):
+    agents = day.get("agents") or []
+    providers = []
+    opencode_agent = next((a for a in agents if a["name"] == "opencode"), None)
+    if opencode_agent is not None:
+        attributed = attribute_opencode(opencode_agent, db_day)
+        if attributed:
+            providers.extend(attributed)
+        else:
+            providers.append(provider_from_agent(opencode_agent))
+    for agent in agents:
+        if agent["name"] == "opencode":
+            continue
+        providers.append(provider_from_agent(agent))
+    return providers
+
+
 def build_snapshot(raw, today):
+    db_usage = load_opencode_provider_usage() or {}
     days = []
     for row in raw.get("daily") or []:
         if not isinstance(row, dict):
@@ -130,6 +425,8 @@ def build_snapshot(raw, today):
             continue
         day = compact_day(row)
         day["date"] = period
+        day["providers"] = build_providers_for_day(day, db_usage.get(period))
+        day.pop("agents", None)
         days.append(day)
     days.sort(key=lambda d: d["date"])
     totals = raw.get("totals") if isinstance(raw.get("totals"), dict) else {}

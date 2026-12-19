@@ -34,6 +34,10 @@
   --selection-text: #fff;
   --skeleton: #25221d;
   --spark-zero: #2b2722;
+  --series-5: #7c9cc4;
+  --series-6: #86b894;
+  --series-7: #b8ad98;
+  --series-8: #c9856a;
   --dialog-shadow: none;
   --sans: "Noto Sans", "Liberation Sans", "DejaVu Sans", sans-serif;
   --mono: "JetBrains Mono", "Iosevka Nerd Font", "DejaVu Sans Mono", monospace;
@@ -75,6 +79,10 @@
   --selection-text: #1f1c17;
   --skeleton: #e7e0d2;
   --spark-zero: #e2dbcc;
+  --series-5: #4a6fa5;
+  --series-6: #4d8a66;
+  --series-7: #8a7c62;
+  --series-8: #a8553a;
   --dialog-shadow: 0 18px 60px rgba(45, 35, 20, 0.22);
 }
 
@@ -192,6 +200,54 @@ h1 {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--faint);
+}
+
+.select-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.select-wrap::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  width: 0;
+  height: 0;
+  border-top: 4px solid var(--muted);
+  border-right: 3.5px solid transparent;
+  border-left: 3.5px solid transparent;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.provider-select {
+  min-width: 126px;
+  padding: 5px 25px 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--text);
+  cursor: pointer;
+  appearance: none;
+}
+
+.provider-select:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.provider-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.provider-select option {
+  background: var(--panel);
+  color: var(--text);
 }
 
 .masthead-actions {
@@ -1328,25 +1384,15 @@ td.num {
 
 .foot {
   grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  max-width: 1080px;
   margin-top: 2px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 1.5;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
   color: var(--faint);
 }
 
 .foot p {
   margin: 0;
-}
-
-.mono {
-  font-family: var(--mono);
-  font-size: 11px;
 }
 
 /* responsive and grid fill */

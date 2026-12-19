@@ -20,8 +20,10 @@
       </div>
       <div class="masthead-side">
         <div class="provider-pick">
-          <span class="provider-label">Provider</span>
-          <div class="segmented" id="providers" role="group" aria-label="Provider"></div>
+          <label class="provider-label" for="providers">Provider</label>
+          <div class="select-wrap">
+            <select class="provider-select" id="providers" aria-label="Provider"></select>
+          </div>
         </div>
         <div class="masthead-actions">
           <p class="status" id="status" data-state="idle" aria-live="polite">
@@ -78,9 +80,7 @@
     </section>
 
     <footer class="foot">
-      <p>Cost is a ccusage estimate from LiteLLM pricing; unpriced models are shown in tokens but excluded from the total cost.</p>
-      <p>The chart excludes cache reads (they usually dominate the volume): bars are input, output and cache writes; the line is a 7-day rolling average. Cache reads stay in the cards, the model table and the chart tooltip.</p>
-      <p>The server keeps a snapshot in memory for 60 seconds and runs ccusage only when the next request arrives after it expires. ccusage itself only maintains a fixed pricing cache under <span class="mono">~/.cache/ccusage</span>.</p>
+      <p>© 2027 Luvrok. All rights reserved.</p>
     </footer>
   </div>
 

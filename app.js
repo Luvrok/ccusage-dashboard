@@ -11,7 +11,7 @@
   ];
   const WINDOW_TITLE = { today: 'today', week: '7 days', month: '30 days', all: 'all time' };
   const RANGE_TITLE = { '30': '30 days', '90': '90 days', all: 'all time' };
-  const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', '#8fa3bd'];
+  const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
   const THEME_KEY = 'ccusage-dashboard-theme';
 
   const state = {
@@ -166,20 +166,20 @@
   function filterByProvider(days, provider) {
     if (provider === 'all') return days;
     return days.map((day) => {
-      const ag = (day.agents || []).find((a) => a.name === provider);
-      if (!ag) {
-        return { date: day.date, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, agents: [], models: [] };
+      const slice = (day.providers || []).find((item) => item.name === provider);
+      if (!slice) {
+        return { date: day.date, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, providers: [], models: [] };
       }
       return {
         date: day.date,
-        total: num(ag.total),
-        input: num(ag.input),
-        output: num(ag.output),
-        cacheRead: num(ag.cacheRead),
-        cacheWrite: num(ag.cacheWrite),
-        cost: num(ag.cost),
-        agents: [{ name: ag.name, total: num(ag.total), cost: num(ag.cost) }],
-        models: ag.models || [],
+        total: num(slice.total),
+        input: num(slice.input),
+        output: num(slice.output),
+        cacheRead: num(slice.cacheRead),
+        cacheWrite: num(slice.cacheWrite),
+        cost: num(slice.cost),
+        providers: [{ name: slice.name, total: num(slice.total), cost: num(slice.cost) }],
+        models: slice.models || [],
       };
     });
   }
@@ -191,7 +191,7 @@
   function initProviders() {
     const totals = new Map();
     for (const day of state.data.days) {
-      for (const a of day.agents || []) totals.set(a.name, (totals.get(a.name) || 0) + num(a.total));
+      for (const item of day.providers || []) totals.set(item.name, (totals.get(item.name) || 0) + num(item.total));
     }
     state.providers = [...totals.entries()]
       .filter(([, value]) => value > 0)
@@ -227,7 +227,7 @@
       cacheWrite: 0,
       cost: 0,
       models: new Map(),
-      agents: new Map(),
+      providers: new Map(),
     };
     for (const day of days) {
       agg.total += num(day.total);
@@ -236,12 +236,12 @@
       agg.cacheRead += num(day.cacheRead);
       agg.cacheWrite += num(day.cacheWrite);
       agg.cost += num(day.cost);
-      for (const a of day.agents || []) {
-        const name = a.name || 'unknown';
-        const cur = agg.agents.get(name) || { name, total: 0, cost: 0 };
-        cur.total += num(a.total);
-        cur.cost += num(a.cost);
-        agg.agents.set(name, cur);
+      for (const item of day.providers || []) {
+        const name = item.name || 'unknown';
+        const cur = agg.providers.get(name) || { name, total: 0, cost: 0 };
+        cur.total += num(item.total);
+        cur.cost += num(item.cost);
+        agg.providers.set(name, cur);
       }
       for (const m of day.models || []) {
         const name = m.name || 'unknown';
@@ -360,13 +360,11 @@
   }
 
   function renderProviders() {
-    const items = [{ name: 'all', label: 'all' }, ...state.providers.map((name) => ({ name, label: name }))];
+    const items = [{ name: 'all', label: 'All providers' }, ...state.providers.map((name) => ({ name, label: name }))];
     els.providers.innerHTML = items
-      .map((item) => {
-        const active = item.name === state.selectedProvider;
-        return `<button type="button" data-provider="${esc(item.name)}" class="${active ? 'is-active' : ''}" aria-pressed="${active}">${esc(item.label)}</button>`;
-      })
+      .map((item) => `<option value="${esc(item.name)}">${esc(item.label)}</option>`)
       .join('');
+    els.providers.value = state.selectedProvider;
   }
 
   function bdItem(cls, label, value) {
@@ -449,7 +447,7 @@
         total: input + output + cacheRead + cacheWrite,
         fresh: input + output + cacheWrite,
         cost: row ? num(row.cost) : 0,
-        agents: row ? row.agents || [] : [],
+        providers: row ? row.providers || [] : [],
       });
     }
     return points;
@@ -497,15 +495,15 @@
     const cache = p.cacheRead > 0
       ? `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-cache"></i>cache read</span><span class="tt-val">${fmtFull(p.cacheRead)}</span></div><div class="tt-note">cache reads are not in the bar height</div>`
       : '';
-    const agents = state.selectedProvider === 'all'
-      ? p.agents
+    const providers = state.selectedProvider === 'all'
+      ? p.providers
           .filter((a) => num(a.total) > 0)
           .map((a) => `<div class="tt-row"><span class="tt-label">${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
           .join('')
       : '';
     return `<div class="tt-date">${title}</div>
       <div class="tt-total"><strong>${fmtFull(p.total)}</strong> tokens · ≈ ${fmtCost(p.cost)}</div>
-      ${rows.join('')}${cache}${agents ? `<div class="tt-agents">${agents}</div>` : ''}`;
+      ${rows.join('')}${cache}${providers ? `<div class="tt-agents">${providers}</div>` : ''}`;
   }
 
   function positionTooltip(ev) {
@@ -646,7 +644,7 @@
       els.agents.innerHTML = '';
       return;
     }
-    const entries = [...agg.agents.values()].filter((a) => a.total > 0).sort((a, b) => b.total - a.total);
+    const entries = [...agg.providers.values()].filter((a) => a.total > 0).sort((a, b) => b.total - a.total);
     if (!entries.length) {
       els.agents.innerHTML = '';
       return;
@@ -657,7 +655,7 @@
       .join('');
     const legend = entries
       .map((a, i) => {
-        const pct = ((a.total / total) * 100).toFixed(1).replace('.', ',');
+        const pct = ((a.total / total) * 100).toFixed(1);
         return `<span><i class="dot" style="background:${AGENT_PALETTE[i % AGENT_PALETTE.length]}"></i>${esc(a.name)} <span class="pct">${pct}% · ${fmtTokens(a.total)}</span></span>`;
       })
       .join('');
@@ -853,6 +851,7 @@
     els.dialogTitle.textContent = label;
     els.dialogMeta.innerHTML = [
       agent ? `<span class="agent-chip">${esc(agent)}</span>` : '',
+      state.selectedProvider !== 'all' ? `<span class="agent-chip">${esc(state.selectedProvider)}</span>` : '',
       `<span>${WINDOW_TITLE[id]} · ${esc(rangeLabel(id))}</span>`,
     ]
       .filter(Boolean)
@@ -992,14 +991,11 @@
     renderMetrics();
     renderModels();
   });
-  els.providers.addEventListener('click', (ev) => {
-    const btn = ev.target.closest('[data-provider]');
-    if (!btn) return;
-    const provider = btn.dataset.provider;
+  els.providers.addEventListener('change', () => {
+    const provider = els.providers.value;
     if (!provider || provider === state.selectedProvider) return;
     state.selectedProvider = provider;
     refreshView();
-    renderProviders();
     renderAll();
   });
   els.models.addEventListener('click', (ev) => {
