@@ -16,11 +16,17 @@
         <p class="lede">OpenCode и pi · снимок ccusage при загрузке страницы, не чаще раза в минуту</p>
       </div>
       <div class="masthead-side">
-        <p class="status" id="status" data-state="idle" aria-live="polite">
-          <span class="pulse" aria-hidden="true"></span>
-          <span id="status-text">запрос ccusage…</span>
-        </p>
-        <button class="refresh" id="refresh" type="button">обновить</button>
+        <div class="provider-pick">
+          <span class="provider-label">Провайдер</span>
+          <div class="segmented" id="providers" role="group" aria-label="Провайдер"></div>
+        </div>
+        <div class="masthead-actions">
+          <p class="status" id="status" data-state="idle" aria-live="polite">
+            <span class="pulse" aria-hidden="true"></span>
+            <span id="status-text">запрос ccusage…</span>
+          </p>
+          <button class="refresh" id="refresh" type="button">обновить</button>
+        </div>
       </div>
     </header>
 
@@ -42,10 +48,10 @@
           </div>
         </header>
         <div class="legend" aria-hidden="true">
-          <span class="legend-item"><i class="dot dot-cache"></i>кэш чтение</span>
           <span class="legend-item"><i class="dot dot-input"></i>вход</span>
           <span class="legend-item"><i class="dot dot-output"></i>выход</span>
           <span class="legend-item"><i class="dot dot-write"></i>кэш запись</span>
+          <span class="legend-item"><i class="line-swatch"></i>среднее 7 дн</span>
         </div>
         <div class="chart-wrap">
           <div id="chart"></div>
@@ -63,14 +69,31 @@
         </header>
         <div class="agents" id="agents"></div>
         <div class="model-list" id="models"></div>
+        <p class="panel-note" id="models-note"></p>
       </article>
     </section>
 
     <footer class="foot">
       <p>Стоимость — оценка ccusage по прайсу LiteLLM; модели без прайса видны в токенах, но в сумму не входят.</p>
+      <p>График не учитывает кэш чтения (он занимает почти весь объём): столбцы — вход, выход и запись кэша, линия — среднее за 7 дней. Кэш чтения остаётся в карточках, таблице и подсказке.</p>
       <p>Сервер держит снимок 60 секунд в памяти и запускает ccusage только при следующем запросе после истечения срока. ccusage пишет лишь фиксированный прайс-кэш в <span class="mono">~/.cache/ccusage</span>.</p>
     </footer>
   </div>
+
+  <dialog class="model-dialog" id="model-dialog" aria-labelledby="model-dialog-title">
+    <div class="dialog-box">
+      <header class="dialog-head">
+        <div class="dialog-heading">
+          <p class="eyebrow">модель</p>
+          <h3 id="model-dialog-title"></h3>
+          <div class="dialog-meta" id="dialog-meta"></div>
+        </div>
+        <button class="dialog-close" id="dialog-close" type="button" aria-label="Закрыть">×</button>
+      </header>
+      <div class="dialog-body" id="dialog-body"></div>
+    </div>
+  </dialog>
+
   <script src="/app.js"></script>
 </body>
 </html>

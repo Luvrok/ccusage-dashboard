@@ -15,6 +15,9 @@
 
   const state = {
     data: null,
+    viewDays: [],
+    providers: [],
+    selectedProvider: 'all',
     selectedWindow: 'month',
     chartRange: '30',
     loading: false,
@@ -29,11 +32,18 @@
     tooltip: document.getElementById('tooltip'),
     models: document.getElementById('models'),
     modelsSub: document.getElementById('models-sub'),
+    modelsNote: document.getElementById('models-note'),
     agents: document.getElementById('agents'),
+    providers: document.getElementById('providers'),
     status: document.getElementById('status'),
     statusText: document.getElementById('status-text'),
     refresh: document.getElementById('refresh'),
     banner: document.getElementById('banner'),
+    dialog: document.getElementById('model-dialog'),
+    dialogTitle: document.getElementById('model-dialog-title'),
+    dialogMeta: document.getElementById('dialog-meta'),
+    dialogBody: document.getElementById('dialog-body'),
+    dialogClose: document.getElementById('dialog-close'),
   };
 
   let chartPoints = [];
@@ -75,6 +85,10 @@
     return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
   }
 
+  function fmtPct(value, digits) {
+    return (num(value)).toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
   function parseIso(value) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
     if (!m) return new Date();
@@ -112,25 +126,91 @@
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
-  function startIsoFor(id, todayIso) {
+  function freshTotal(day) {
+    return num(day.input) + num(day.output) + num(day.cacheWrite);
+  }
+
+  function periodSpec(id, todayIso) {
     const today = parseIso(todayIso);
-    if (id === 'today') return todayIso;
-    if (id === 'week') return isoOf(addDays(today, -6));
-    if (id === 'month') return isoOf(addDays(today, -29));
-    return null;
+    if (id === 'today') {
+      const yesterday = isoOf(addDays(today, -1));
+      return { start: todayIso, end: todayIso, prevStart: yesterday, prevEnd: yesterday, trendLabel: 'ко вчера' };
+    }
+    if (id === 'week') {
+      return {
+        start: isoOf(addDays(today, -6)),
+        end: todayIso,
+        prevStart: isoOf(addDays(today, -13)),
+        prevEnd: isoOf(addDays(today, -7)),
+        trendLabel: 'к прошлой неделе',
+      };
+    }
+    if (id === 'month') {
+      return {
+        start: isoOf(addDays(today, -29)),
+        end: todayIso,
+        prevStart: isoOf(addDays(today, -59)),
+        prevEnd: isoOf(addDays(today, -30)),
+        trendLabel: 'к прошлому месяцу',
+      };
+    }
+    return { start: null, end: todayIso, prevStart: null, prevEnd: null, trendLabel: null };
+  }
+
+  function daysInRange(days, start, end) {
+    return days.filter((d) => (!end || d.date <= end) && (!start || d.date >= start));
+  }
+
+  function filterByProvider(days, provider) {
+    if (provider === 'all') return days;
+    return days.map((day) => {
+      const ag = (day.agents || []).find((a) => a.name === provider);
+      if (!ag) {
+        return { date: day.date, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, agents: [], models: [] };
+      }
+      return {
+        date: day.date,
+        total: num(ag.total),
+        input: num(ag.input),
+        output: num(ag.output),
+        cacheRead: num(ag.cacheRead),
+        cacheWrite: num(ag.cacheWrite),
+        cost: num(ag.cost),
+        agents: [{ name: ag.name, total: num(ag.total), cost: num(ag.cost) }],
+        models: ag.models || [],
+      };
+    });
+  }
+
+  function refreshView() {
+    state.viewDays = state.data ? filterByProvider(state.data.days, state.selectedProvider) : [];
+  }
+
+  function initProviders() {
+    const totals = new Map();
+    for (const day of state.data.days) {
+      for (const a of day.agents || []) totals.set(a.name, (totals.get(a.name) || 0) + num(a.total));
+    }
+    state.providers = [...totals.entries()]
+      .filter(([, value]) => value > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+    if (state.selectedProvider !== 'all' && !state.providers.includes(state.selectedProvider)) {
+      state.selectedProvider = 'all';
+    }
+    refreshView();
   }
 
   function windowDays(id) {
     if (!state.data) return [];
-    const start = startIsoFor(id, state.data.today);
-    const end = state.data.today;
-    return state.data.days.filter((d) => d.date <= end && (!start || d.date >= start));
+    const spec = periodSpec(id, state.data.today);
+    return daysInRange(state.viewDays, spec.start, spec.end);
   }
 
   function rangeLabel(id) {
     if (!state.data) return '';
-    const start = startIsoFor(id, state.data.today);
-    if (start) return fmtRange(start, state.data.today);
+    const spec = periodSpec(id, state.data.today);
+    if (spec.start) return fmtRange(spec.start, spec.end);
     const days = windowDays(id);
     if (!days.length) return fmtDay(state.data.today);
     return fmtRange(days[0].date, days[days.length - 1].date);
@@ -186,6 +266,39 @@
     return agg;
   }
 
+  function changeFrom(cur, prev) {
+    if (prev > 0) {
+      const pct = ((cur - prev) / prev) * 100;
+      if (Math.abs(pct) < 0.05) return { dir: 'flat', pct: 0, text: '0%' };
+      const digits = Math.abs(pct) >= 10 ? 0 : 1;
+      return {
+        dir: pct > 0 ? 'up' : 'down',
+        pct,
+        text: `${pct > 0 ? '+' : '−'}${fmtPct(Math.abs(pct), digits)}%`,
+      };
+    }
+    if (cur > 0) return { dir: 'up', pct: null, text: 'новое' };
+    return { dir: 'flat', pct: 0, text: '—' };
+  }
+
+  function trendMarkup(change, label, prevTotal) {
+    const arrow = change.dir === 'up' ? '▲' : change.dir === 'down' ? '▼' : '·';
+    return `<span class="metric-trend ${change.dir}" title="Предыдущий период: ${fmtTokens(prevTotal)} токенов"><b>${arrow} ${change.text}</b> <em>${label}</em></span>`;
+  }
+
+  function trendHtml(id, agg) {
+    if (!state.data) return '';
+    if (id === 'all') {
+      const active = state.viewDays.filter((d) => num(d.total) > 0).length;
+      if (!active || agg.total <= 0) return '';
+      return `<span class="metric-trend flat"><em>в среднем</em> ${fmtTokens(agg.total / active)}/день</span>`;
+    }
+    const spec = periodSpec(id, state.data.today);
+    const prev = aggregate(daysInRange(state.viewDays, spec.prevStart, spec.prevEnd));
+    if (agg.total <= 0 && prev.total <= 0) return '';
+    return trendMarkup(changeFrom(agg.total, prev.total), spec.trendLabel, prev.total);
+  }
+
   function setBusy(busy) {
     els.refresh.disabled = busy;
     els.refresh.textContent = busy ? 'обновляю…' : 'обновить';
@@ -219,6 +332,16 @@
       els.status.dataset.state = 'fresh';
       els.statusText.textContent = `обновлено ${time} · свежий снимок`;
     }
+  }
+
+  function renderProviders() {
+    const items = [{ name: 'all', label: 'все' }, ...state.providers.map((name) => ({ name, label: name }))];
+    els.providers.innerHTML = items
+      .map((item) => {
+        const active = item.name === state.selectedProvider;
+        return `<button type="button" data-provider="${esc(item.name)}" class="${active ? 'is-active' : ''}" aria-pressed="${active}">${esc(item.label)}</button>`;
+      })
+      .join('');
   }
 
   function bdItem(cls, label, value) {
@@ -260,7 +383,7 @@
     return `<button class="metric${active ? ' is-active' : ''}" type="button" data-window="${win.id}" aria-pressed="${active}">
       <span class="metric-top"><span class="metric-label">${win.label}</span><span class="metric-range">${esc(rangeLabel(win.id))}</span></span>
       <span class="metric-value${agg.total > 0 ? '' : ' is-empty'}">${agg.total > 0 ? fmtTokens(agg.total) : 'нет данных'}</span>
-      <span class="metric-cost">${costHtml}</span>
+      <span class="metric-costrow"><span class="metric-cost">${costHtml}</span>${trendHtml(win.id, agg)}</span>
       <span class="metric-meter" aria-hidden="true">${segments}</span>
       <span class="metric-breakdown">${breakdown}</span>
     </button>`;
@@ -279,21 +402,27 @@
     if (state.chartRange === '30') start = addDays(today, -29);
     else if (state.chartRange === '90') start = addDays(today, -89);
     else {
-      start = data.days.length ? parseIso(data.days[0].date) : today;
+      const firstActive = state.viewDays.find((d) => num(d.total) > 0);
+      start = firstActive ? parseIso(firstActive.date) : today;
       if (start > today) start = today;
     }
-    const map = new Map(data.days.map((d) => [d.date, d]));
+    const map = new Map(state.viewDays.map((d) => [d.date, d]));
     const points = [];
     for (let d = start; d <= today; d = addDays(d, 1)) {
       const iso = isoOf(d);
       const row = map.get(iso);
+      const input = row ? num(row.input) : 0;
+      const output = row ? num(row.output) : 0;
+      const cacheRead = row ? num(row.cacheRead) : 0;
+      const cacheWrite = row ? num(row.cacheWrite) : 0;
       points.push({
         date: iso,
-        total: row ? num(row.total) : 0,
-        input: row ? num(row.input) : 0,
-        output: row ? num(row.output) : 0,
-        cacheRead: row ? num(row.cacheRead) : 0,
-        cacheWrite: row ? num(row.cacheWrite) : 0,
+        input,
+        output,
+        cacheRead,
+        cacheWrite,
+        total: input + output + cacheRead + cacheWrite,
+        fresh: input + output + cacheWrite,
         cost: row ? num(row.cost) : 0,
         agents: row ? row.agents || [] : [],
       });
@@ -310,6 +439,24 @@
     return step * base;
   }
 
+  function rollingAverages(points) {
+    const fresh = new Map(state.viewDays.map((d) => [d.date, freshTotal(d)]));
+    const firstActive = state.viewDays.find((d) => num(d.total) > 0);
+    const firstIso = firstActive ? firstActive.date : points[0]?.date;
+    return points.map((p) => {
+      const d = parseIso(p.date);
+      let sum = 0;
+      let count = 0;
+      for (let i = 0; i < 7; i++) {
+        const iso = isoOf(addDays(d, -i));
+        if (firstIso && iso < firstIso) continue;
+        count++;
+        sum += fresh.get(iso) || 0;
+      }
+      return count ? sum / count : 0;
+    });
+  }
+
   function tooltipHtml(p) {
     const d = parseIso(p.date);
     const title = `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
@@ -319,17 +466,21 @@
         rows.push(`<div class="tt-row"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
       }
     };
-    add('cache', 'кэш чтение', p.cacheRead);
     add('input', 'вход', p.input);
     add('output', 'выход', p.output);
     add('write', 'кэш запись', p.cacheWrite);
-    const agents = p.agents
-      .filter((a) => num(a.total) > 0)
-      .map((a) => `<div class="tt-row"><span class="tt-label">${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
-      .join('');
+    const cache = p.cacheRead > 0
+      ? `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-cache"></i>кэш чтение</span><span class="tt-val">${fmtFull(p.cacheRead)}</span></div><div class="tt-note">кэш чтения не входит в высоту столбцов</div>`
+      : '';
+    const agents = state.selectedProvider === 'all'
+      ? p.agents
+          .filter((a) => num(a.total) > 0)
+          .map((a) => `<div class="tt-row"><span class="tt-label">${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
+          .join('')
+      : '';
     return `<div class="tt-date">${title}</div>
       <div class="tt-total"><strong>${fmtFull(p.total)}</strong> токенов · ≈ ${fmtCost(p.cost)}</div>
-      ${rows.join('')}${agents ? `<div class="tt-agents">${agents}</div>` : ''}`;
+      ${rows.join('')}${cache}${agents ? `<div class="tt-agents">${agents}</div>` : ''}`;
   }
 
   function positionTooltip(ev) {
@@ -350,22 +501,23 @@
     if (!state.data) return;
     chartPoints = chartPointsFor();
     const points = chartPoints;
-    if (!points.length || points.every((p) => p.total <= 0)) {
-      els.chart.innerHTML = '<div class="chart-placeholder">данных ccusage пока нет</div>';
-      els.chartSub.textContent = `${RANGE_TITLE[state.chartRange]} · суточные итоги ccusage`;
+    const rangeText = `${RANGE_TITLE[state.chartRange]} · ${points.length ? fmtRange(points[0].date, points[points.length - 1].date) : fmtDay(state.data.today)}`;
+    if (!points.length || points.every((p) => p.fresh <= 0)) {
+      els.chart.innerHTML = '<div class="chart-placeholder">нет токенов без кэш чтения</div>';
+      els.chartSub.textContent = `${rangeText} · без кэш чтения`;
       els.chartFoot.textContent = '';
       return;
     }
 
-    els.chartSub.textContent = `${RANGE_TITLE[state.chartRange]} · ${fmtRange(points[0].date, points[points.length - 1].date)}`;
+    els.chartSub.textContent = `${rangeText} · без кэш чтения`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
-    const H = 300;
+    const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
     const compact = W < 460;
-    const M = { l: compact ? 52 : 56, r: compact ? 6 : 10, t: 14, b: 32 };
+    const M = { l: compact ? 52 : 56, r: compact ? 6 : 10, t: 14, b: 30 };
     const plotW = W - M.l - M.r;
     const plotH = H - M.t - M.b;
-    const maxVal = niceCeil(Math.max(...points.map((p) => p.total), 0));
+    const maxVal = niceCeil(Math.max(...points.map((p) => p.fresh), 0));
     const n = points.length;
     const stepX = plotW / n;
     const gap = Math.max(1, Math.min(6, stepX * 0.18));
@@ -381,7 +533,6 @@
 
     const bars = [];
     const stack = [
-      ['cacheRead', 'cacheRead'],
       ['input', 'input'],
       ['output', 'output'],
       ['cacheWrite', 'cacheWrite'],
@@ -404,12 +555,21 @@
       bars.push(`<g class="bar-group" data-index="${i}">${segs.join('')}${hit}</g>`);
     }
 
+    const averages = rollingAverages(points);
+    const linePoints = n >= 2
+      ? averages
+          .map((avg, i) => `${(M.l + (i + 0.5) * stepX).toFixed(2)},${(M.t + plotH - (avg / maxVal) * plotH).toFixed(2)}`)
+          .join(' ')
+      : '';
+    const trendLine = linePoints ? `<polyline class="trend-line" points="${linePoints}"/>` : '';
+
     const labels = [];
     const labelIdx = new Set();
     if (n <= 7) {
       for (let i = 0; i < n; i++) labelIdx.add(i);
     } else {
-      for (let k = 0; k < 7; k++) labelIdx.add(Math.round((k * (n - 1)) / 6));
+      const maxLabels = W < 460 ? 5 : 7;
+      for (let k = 0; k < maxLabels; k++) labelIdx.add(Math.round((k * (n - 1)) / (maxLabels - 1)));
     }
     for (const i of [...labelIdx].sort((a, b) => a - b)) {
       const anchor = n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle';
@@ -417,12 +577,13 @@
       labels.push(`<text x="${lx.toFixed(2)}" y="${H - 10}" text-anchor="${anchor}">${fmtShortIso(points[i].date)}</text>`);
     }
 
-    const peak = points.reduce((a, b) => (b.total > a.total ? b : a), points[0]);
-    const aria = `Столбчатая диаграмма токенов по дням, диапазон: ${RANGE_TITLE[state.chartRange]}. Пик ${fmtDay(peak.date)}: ${fmtFull(peak.total)} токенов.`;
+    const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
+    const aria = `Столбчатая диаграмма токенов по дням без кэш чтения, диапазон: ${RANGE_TITLE[state.chartRange]}. Пик ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} токенов.`;
 
-    const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">
+    const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
       ${bars.join('')}
+      ${trendLine}
       <line class="axis-line" x1="${M.l}" x2="${M.l + plotW}" y1="${M.t + plotH}" y2="${M.t + plotH}"/>
       ${labels.join('')}
     </svg>`;
@@ -451,11 +612,15 @@
       });
     });
 
-    const active = points.filter((p) => p.total > 0);
-    els.chartFoot.innerHTML = `<span>пик: ${fmtDay(peak.date)} · ${fmtTokens(peak.total)}</span><span>${active.length} из ${points.length} дн. с токенами</span>`;
+    const active = points.filter((p) => p.fresh > 0);
+    els.chartFoot.innerHTML = `<span>пик: ${fmtDay(peak.date)} · ${fmtTokens(peak.fresh)}</span><span>${active.length} из ${points.length} дн. с токенами</span>`;
   }
 
   function renderAgents(agg) {
+    if (state.selectedProvider !== 'all') {
+      els.agents.innerHTML = '';
+      return;
+    }
     const entries = [...agg.agents.values()].filter((a) => a.total > 0).sort((a, b) => b.total - a.total);
     if (!entries.length) {
       els.agents.innerHTML = '';
@@ -471,7 +636,7 @@
         return `<span><i class="dot" style="background:${AGENT_PALETTE[i % AGENT_PALETTE.length]}"></i>${esc(a.name)} <span class="pct">${pct}% · ${fmtTokens(a.total)}</span></span>`;
       })
       .join('');
-    els.agents.innerHTML = `<div class="agents-head"><span class="agents-title">Агенты</span></div>
+    els.agents.innerHTML = `<div class="agents-head"><span class="agents-title">Провайдеры</span></div>
       <div class="agents-bar" aria-hidden="true">${bars}</div>
       <div class="agents-legend">${legend}</div>`;
   }
@@ -485,11 +650,13 @@
     if (!state.data) return;
     const id = state.selectedWindow;
     const agg = aggregate(windowDays(id));
-    els.modelsSub.textContent = `${WINDOW_TITLE[id]} · ${rangeLabel(id)}`;
+    const providerPrefix = state.selectedProvider === 'all' ? '' : `${state.selectedProvider} · `;
+    els.modelsSub.textContent = `${providerPrefix}${WINDOW_TITLE[id]} · ${rangeLabel(id)}`;
     renderAgents(agg);
     const rows = [...agg.models.values()].filter((m) => m.total > 0).sort((a, b) => b.total - a.total);
     if (!rows.length) {
       els.models.innerHTML = '<p class="model-empty">Нет моделей за этот период.</p>';
+      els.modelsNote.textContent = '';
       return;
     }
     const total = agg.total || rows.reduce((sum, m) => sum + m.total, 0) || 1;
@@ -502,8 +669,8 @@
         const cost = m.missing
           ? '<span class="noprice" title="Модели нет в прайсе LiteLLM">без цены</span>'
           : `<span class="model-cost">${fmtCost(m.cost)}</span>`;
-        return `<tr>
-          <td><span class="model-name">${chip}<span class="model-label" title="${esc(m.name)}">${esc(label)}</span></span></td>
+        return `<tr class="model-row" data-model="${esc(m.name)}" title="Открыть статистику модели">
+          <td><button class="model-link" type="button" data-model="${esc(m.name)}"><span class="model-name">${chip}<span class="model-label">${esc(label)}</span></span></button></td>
           <td class="num" title="${fmtFull(m.total)} токенов">${fmtTokens(m.total)}</td>
           <td><div class="share-wrap"><span>${shareStr}%</span><span class="share-track" aria-hidden="true"><span class="share-fill" style="width:${share.toFixed(2)}%"></span></span></div></td>
           <td class="num">${cost}</td>
@@ -514,6 +681,198 @@
       <thead><tr><th>Модель</th><th class="num col-tokens">Токены</th><th class="num col-share">Доля</th><th class="num col-cost">Цена</th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>`;
+    els.modelsNote.textContent = 'клик по модели — подробная статистика';
+  }
+
+  function emptyModel(name) {
+    return {
+      name,
+      total: 0,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+      missing: false,
+      activeDays: 0,
+      lastDate: null,
+      peakDate: null,
+      peakTotal: 0,
+    };
+  }
+
+  function aggregateModel(days, name) {
+    const m = emptyModel(name);
+    for (const day of days) {
+      let hit = null;
+      for (const model of day.models || []) {
+        if ((model.name || 'unknown') === name) {
+          hit = model;
+          break;
+        }
+      }
+      if (!hit) continue;
+      const input = num(hit.input);
+      const output = num(hit.output);
+      const cacheRead = num(hit.cacheRead);
+      const cacheWrite = num(hit.cacheWrite);
+      const total = input + output + cacheRead + cacheWrite;
+      m.input += input;
+      m.output += output;
+      m.cacheRead += cacheRead;
+      m.cacheWrite += cacheWrite;
+      m.total += total;
+      m.cost += num(hit.cost);
+      if (hit.missingPricing) m.missing = true;
+      if (total > 0) {
+        m.activeDays++;
+        m.lastDate = day.date;
+        if (total > m.peakTotal) {
+          m.peakTotal = total;
+          m.peakDate = day.date;
+        }
+      }
+    }
+    return m;
+  }
+
+  function breakdownHtml(m) {
+    const total = m.total || 1;
+    const parts = [
+      ['input', 'вход', m.input],
+      ['output', 'выход', m.output],
+      ['cache', 'кэш чтение', m.cacheRead],
+      ['write', 'кэш запись', m.cacheWrite],
+    ];
+    const segs = parts
+      .filter(([, , value]) => value > 0)
+      .map(([cls, , value]) => `<i class="seg seg-${cls}" style="width:${((value / total) * 100).toFixed(3)}%"></i>`)
+      .join('');
+    const rows = parts
+      .map(([cls, label, value]) => {
+        const pct = ((value / total) * 100).toFixed(1).replace('.', ',');
+        return `<span class="break-item"><i class="dot dot-${cls}"></i>${label} <b>${fmtTokens(value)}</b> <em>${pct}%</em></span>`;
+      })
+      .join('');
+    return `<div class="metric-meter break-meter" aria-hidden="true">${segs}</div><div class="break-grid">${rows}</div>`;
+  }
+
+  function sparklineHtml(name) {
+    const today = parseIso(state.data.today);
+    const modelByDate = new Map();
+    for (const day of state.viewDays) {
+      for (const model of day.models || []) {
+        if ((model.name || 'unknown') === name) {
+          modelByDate.set(day.date, model);
+          break;
+        }
+      }
+    }
+    const bars = [];
+    let maxFresh = 0;
+    let peakDate = null;
+    let peakFresh = 0;
+    let active = 0;
+    for (let i = 29; i >= 0; i--) {
+      const iso = isoOf(addDays(today, -i));
+      const hit = modelByDate.get(iso);
+      const fresh = hit ? freshTotal(hit) : 0;
+      const total = hit ? num(hit.input) + num(hit.output) + num(hit.cacheRead) + num(hit.cacheWrite) : 0;
+      if (fresh > 0) {
+        active++;
+        if (fresh > maxFresh) {
+          maxFresh = fresh;
+          peakDate = iso;
+          peakFresh = fresh;
+        }
+      }
+      bars.push({ iso, fresh, total });
+    }
+    const cols = bars
+      .map((b) => {
+        const h = maxFresh > 0 ? Math.max(3, Math.round((b.fresh / maxFresh) * 100)) : 3;
+        const tip = `${fmtDay(b.iso)}: ${fmtFull(b.fresh)} токенов без кэша, всего ${fmtFull(b.total)}`;
+        return `<span class="spark-col" title="${tip}"><i class="spark-bar${b.fresh > 0 ? '' : ' is-zero'}" style="height:${b.fresh > 0 ? h : 3}%"></i></span>`;
+      })
+      .join('');
+    const first = bars[0].iso;
+    const last = bars[bars.length - 1].iso;
+    const foot = active > 0
+      ? `пик: ${fmtDay(peakDate)} · ${fmtTokens(peakFresh)} · ${active} из 30 дн.`
+      : 'нет токенов без кэш чтения за 30 дней';
+    return `<div class="spark" role="img" aria-label="Токены модели по дням за последние 30 дней без кэш чтения">${cols}</div>
+      <div class="spark-axis"><span>${fmtDay(first)}</span><span>${fmtDay(last)}</span></div>
+      <p class="dsec-foot">${foot}</p>`;
+  }
+
+  function openModelDialog(name) {
+    if (!state.data) return;
+    const id = state.selectedWindow;
+    const spec = periodSpec(id, state.data.today);
+    const currentDays = windowDays(id);
+    const cur = aggregateModel(currentDays, name);
+    if (cur.total <= 0) return;
+    const periodTotal = aggregate(currentDays).total || 1;
+    const share = (cur.total / periodTotal) * 100;
+    const { agent, label } = parseModelName(name);
+
+    let trend;
+    if (spec.prevStart) {
+      const prev = aggregateModel(daysInRange(state.viewDays, spec.prevStart, spec.prevEnd), name);
+      trend = trendMarkup(changeFrom(cur.total, prev.total), spec.trendLabel, prev.total);
+    } else {
+      const avg = cur.activeDays ? cur.total / cur.activeDays : 0;
+      trend = cur.activeDays ? `<span class="metric-trend flat"><em>в среднем</em> ${fmtTokens(avg)}/день</span>` : '';
+    }
+
+    els.dialogTitle.textContent = label;
+    els.dialogMeta.innerHTML = [
+      agent ? `<span class="agent-chip">${esc(agent)}</span>` : '',
+      `<span>${WINDOW_TITLE[id]} · ${esc(rangeLabel(id))}</span>`,
+    ]
+      .filter(Boolean)
+      .join('<span class="meta-sep">·</span>');
+
+    const costValue = cur.missing ? 'без цены' : `≈ ${fmtCost(cur.cost)}`;
+    const costSub = cur.missing ? 'модели нет в прайсе LiteLLM' : 'оценка по прайсу LiteLLM';
+    const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1).replace('.', ',');
+
+    els.dialogBody.innerHTML = `
+      <div class="dialog-stats">
+        <div class="dstat">
+          <span class="dstat-label">Токены</span>
+          <span class="dstat-value" title="${fmtFull(cur.total)} токенов">${fmtTokens(cur.total)}</span>
+          <span class="dstat-sub">${shareStr}% периода</span>
+          ${trend}
+        </div>
+        <div class="dstat">
+          <span class="dstat-label">Стоимость</span>
+          <span class="dstat-value${cur.missing ? ' is-muted' : ''}">${costValue}</span>
+          <span class="dstat-sub">${costSub}</span>
+        </div>
+        <div class="dstat">
+          <span class="dstat-label">Активных дней</span>
+          <span class="dstat-value">${cur.activeDays}</span>
+          <span class="dstat-sub">последний: ${cur.lastDate ? fmtDay(cur.lastDate) : '—'}</span>
+        </div>
+        <div class="dstat">
+          <span class="dstat-label">Пик периода</span>
+          <span class="dstat-value">${cur.peakTotal > 0 ? fmtTokens(cur.peakTotal) : '—'}</span>
+          <span class="dstat-sub">${cur.peakDate ? fmtDay(cur.peakDate) : 'нет токенов'}</span>
+        </div>
+      </div>
+      <section class="dsec">
+        <h4>Структура токенов <span class="dsec-hint">за период</span></h4>
+        ${breakdownHtml(cur)}
+      </section>
+      <section class="dsec">
+        <h4>Последние 30 дней <span class="dsec-hint">без кэш чтения</span></h4>
+        ${sparklineHtml(name)}
+      </section>`;
+
+    if (!els.dialog.open) els.dialog.showModal();
+    document.documentElement.classList.add('dialog-open');
+    els.dialogClose.focus();
   }
 
   function renderAll() {
@@ -532,6 +891,7 @@
     els.chartFoot.textContent = '';
     els.agents.innerHTML = '';
     els.models.innerHTML = '<p class="skeleton-text">считываю ccusage…</p>';
+    els.modelsNote.textContent = '';
     els.modelsSub.textContent = 'выберите период';
   }
 
@@ -547,6 +907,8 @@
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       if (!Array.isArray(body.days)) throw new Error('неожиданный ответ сервера');
       state.data = body;
+      initProviders();
+      renderProviders();
       renderAll();
       if (body.stale && body.error) {
         showBanner(`ccusage не ответил: ${body.error}. Показан предыдущий снимок.`, true);
@@ -567,6 +929,7 @@
         els.chartFoot.textContent = '';
         els.agents.innerHTML = '';
         els.models.innerHTML = '<p class="model-empty">Нет данных. Проверьте сервис ccusage-dashboard и нажмите «повторить».</p>';
+        els.modelsNote.textContent = '';
         showBanner(`Не удалось получить данные ccusage: ${message}`, true);
       }
     } finally {
@@ -588,12 +951,34 @@
     renderMetrics();
     renderModels();
   });
-  document.querySelectorAll('.segmented button').forEach((btn) => {
+  els.providers.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-provider]');
+    if (!btn) return;
+    const provider = btn.dataset.provider;
+    if (!provider || provider === state.selectedProvider) return;
+    state.selectedProvider = provider;
+    refreshView();
+    renderProviders();
+    renderAll();
+  });
+  els.models.addEventListener('click', (ev) => {
+    const target = ev.target.closest('[data-model]');
+    if (!target) return;
+    openModelDialog(target.dataset.model);
+  });
+  els.dialogClose.addEventListener('click', () => els.dialog.close());
+  els.dialog.addEventListener('click', (ev) => {
+    if (ev.target === els.dialog) els.dialog.close();
+  });
+  els.dialog.addEventListener('close', () => {
+    document.documentElement.classList.remove('dialog-open');
+  });
+  document.querySelectorAll('.segmented button[data-range]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const range = btn.dataset.range;
       if (!range || state.chartRange === range) return;
       state.chartRange = range;
-      document.querySelectorAll('.segmented button').forEach((b) => {
+      document.querySelectorAll('.segmented button[data-range]').forEach((b) => {
         const on = b === btn;
         b.classList.toggle('is-active', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -602,16 +987,26 @@
     });
   });
 
-  let resizeTimer = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
+  let chartResizeTimer = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => {
+      clearTimeout(chartResizeTimer);
+      chartResizeTimer = setTimeout(() => {
+        if (!state.data) return;
+        els.tooltip.hidden = true;
+        renderChart();
+      }, 80);
+    });
+    observer.observe(els.chart);
+  } else {
+    window.addEventListener('resize', () => {
       if (!state.data) return;
       els.tooltip.hidden = true;
       renderChart();
-    }, 150);
-  });
+    });
+  }
 
+  renderProviders();
   renderLoading();
   renderStatus();
   loadUsage();

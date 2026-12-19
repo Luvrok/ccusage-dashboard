@@ -33,9 +33,9 @@ CSP = (
 )
 
 
-def compact_day(row):
+def compact_models(breakdowns):
     models = []
-    for m in row.get("modelBreakdowns") or []:
+    for m in breakdowns or []:
         models.append(
             {
                 "name": m.get("modelName") or "unknown",
@@ -47,13 +47,22 @@ def compact_day(row):
                 "missingPricing": bool(m.get("missingPricing", False)),
             }
         )
+    return models
+
+
+def compact_day(row):
     agents = []
     for a in row.get("agents") or []:
         agents.append(
             {
                 "name": a.get("agent") or "unknown",
                 "total": int(a.get("totalTokens") or 0),
+                "input": int(a.get("inputTokens") or 0),
+                "output": int(a.get("outputTokens") or 0),
+                "cacheRead": int(a.get("cacheReadTokens") or 0),
+                "cacheWrite": int(a.get("cacheCreationTokens") or 0),
                 "cost": float(a.get("totalCost") or 0.0),
+                "models": compact_models(a.get("modelBreakdowns")),
             }
         )
     return {
@@ -65,7 +74,7 @@ def compact_day(row):
         "cacheWrite": int(row.get("cacheCreationTokens") or 0),
         "cost": float(row.get("totalCost") or 0.0),
         "agents": agents,
-        "models": models,
+        "models": compact_models(row.get("modelBreakdowns")),
     }
 
 
