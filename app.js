@@ -1,16 +1,16 @@
 (() => {
   'use strict';
 
-  const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-  const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WINDOWS = [
-    { id: 'today', label: 'Сегодня' },
-    { id: 'week', label: '7 дней' },
-    { id: 'month', label: '30 дней' },
-    { id: 'all', label: 'Всё время' },
+    { id: 'today', label: 'Today' },
+    { id: 'week', label: '7 days' },
+    { id: 'month', label: '30 days' },
+    { id: 'all', label: 'All time' },
   ];
-  const WINDOW_TITLE = { today: 'сегодня', week: '7 дней', month: '30 дней', all: 'всё время' };
-  const RANGE_TITLE = { '30': '30 дней', '90': '90 дней', all: 'всё время' };
+  const WINDOW_TITLE = { today: 'today', week: '7 days', month: '30 days', all: 'all time' };
+  const RANGE_TITLE = { '30': '30 days', '90': '90 days', all: 'all time' };
   const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', '#8fa3bd'];
 
   const state = {
@@ -64,17 +64,17 @@
 
   function fmtTokens(value) {
     const n = Math.max(0, num(value));
-    if (n >= 1e9) return `${(n / 1e9).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} млрд`;
-    if (n >= 1e6) return `${(n / 1e6).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} млн`;
+    if (n >= 1e9) return `${(n / 1e9).toLocaleString('en-US', { maximumFractionDigits: 2 })}B`;
+    if (n >= 1e6) return `${(n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
     if (n >= 1e3) {
       const digits = n >= 1e5 ? 0 : n >= 1e4 ? 1 : 2;
-      return `${(n / 1e3).toLocaleString('ru-RU', { maximumFractionDigits: digits })} тыс`;
+      return `${(n / 1e3).toLocaleString('en-US', { maximumFractionDigits: digits })}K`;
     }
-    return Math.round(n).toLocaleString('ru-RU');
+    return Math.round(n).toLocaleString('en-US');
   }
 
   function fmtFull(value) {
-    return Math.round(num(value)).toLocaleString('ru-RU');
+    return Math.round(num(value)).toLocaleString('en-US');
   }
 
   function fmtCost(value) {
@@ -86,7 +86,7 @@
   }
 
   function fmtPct(value, digits) {
-    return (num(value)).toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return num(value).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   function parseIso(value) {
@@ -110,7 +110,7 @@
 
   function fmtDay(iso, withYear) {
     const d = parseIso(iso);
-    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${withYear ? ` ${d.getFullYear()}` : ''}`;
+    return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}${withYear ? `, ${d.getFullYear()}` : ''}`;
   }
 
   function fmtRange(startIso, endIso) {
@@ -123,7 +123,7 @@
 
   function fmtShortIso(iso) {
     const d = parseIso(iso);
-    return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}`;
   }
 
   function freshTotal(day) {
@@ -134,7 +134,7 @@
     const today = parseIso(todayIso);
     if (id === 'today') {
       const yesterday = isoOf(addDays(today, -1));
-      return { start: todayIso, end: todayIso, prevStart: yesterday, prevEnd: yesterday, trendLabel: 'ко вчера' };
+      return { start: todayIso, end: todayIso, prevStart: yesterday, prevEnd: yesterday, trendLabel: 'vs yesterday' };
     }
     if (id === 'week') {
       return {
@@ -142,7 +142,7 @@
         end: todayIso,
         prevStart: isoOf(addDays(today, -13)),
         prevEnd: isoOf(addDays(today, -7)),
-        trendLabel: 'к прошлой неделе',
+        trendLabel: 'vs last week',
       };
     }
     if (id === 'month') {
@@ -151,7 +151,7 @@
         end: todayIso,
         prevStart: isoOf(addDays(today, -59)),
         prevEnd: isoOf(addDays(today, -30)),
-        trendLabel: 'к прошлому месяцу',
+        trendLabel: 'vs prior 30d',
       };
     }
     return { start: null, end: todayIso, prevStart: null, prevEnd: null, trendLabel: null };
@@ -235,7 +235,7 @@
       agg.cacheWrite += num(day.cacheWrite);
       agg.cost += num(day.cost);
       for (const a of day.agents || []) {
-        const name = a.name || 'неизвестно';
+        const name = a.name || 'unknown';
         const cur = agg.agents.get(name) || { name, total: 0, cost: 0 };
         cur.total += num(a.total);
         cur.cost += num(a.cost);
@@ -277,13 +277,13 @@
         text: `${pct > 0 ? '+' : '−'}${fmtPct(Math.abs(pct), digits)}%`,
       };
     }
-    if (cur > 0) return { dir: 'up', pct: null, text: 'новое' };
+    if (cur > 0) return { dir: 'up', pct: null, text: 'new' };
     return { dir: 'flat', pct: 0, text: '—' };
   }
 
   function trendMarkup(change, label, prevTotal) {
     const arrow = change.dir === 'up' ? '▲' : change.dir === 'down' ? '▼' : '·';
-    return `<span class="metric-trend ${change.dir}" title="Предыдущий период: ${fmtTokens(prevTotal)} токенов"><b>${arrow} ${change.text}</b> <em>${label}</em></span>`;
+    return `<span class="metric-trend ${change.dir}" title="Previous period: ${fmtTokens(prevTotal)} tokens"><b>${arrow} ${change.text}</b> <em>${label}</em></span>`;
   }
 
   function trendHtml(id, agg) {
@@ -291,7 +291,7 @@
     if (id === 'all') {
       const active = state.viewDays.filter((d) => num(d.total) > 0).length;
       if (!active || agg.total <= 0) return '';
-      return `<span class="metric-trend flat"><em>в среднем</em> ${fmtTokens(agg.total / active)}/день</span>`;
+      return `<span class="metric-trend flat"><em>avg</em> ${fmtTokens(agg.total / active)}/day</span>`;
     }
     const spec = periodSpec(id, state.data.today);
     const prev = aggregate(daysInRange(state.viewDays, spec.prevStart, spec.prevEnd));
@@ -301,12 +301,12 @@
 
   function setBusy(busy) {
     els.refresh.disabled = busy;
-    els.refresh.textContent = busy ? 'обновляю…' : 'обновить';
+    els.refresh.textContent = busy ? 'refreshing…' : 'refresh';
   }
 
   function showBanner(text, withRetry) {
     els.banner.hidden = false;
-    els.banner.innerHTML = `<span>${esc(text)}</span>${withRetry ? '<button class="retry" type="button">повторить</button>' : ''}`;
+    els.banner.innerHTML = `<span>${esc(text)}</span>${withRetry ? '<button class="retry" type="button">retry</button>' : ''}`;
   }
 
   function hideBanner() {
@@ -318,24 +318,24 @@
     const data = state.data;
     if (!data) {
       els.status.dataset.state = 'idle';
-      els.statusText.textContent = state.loading ? 'запрос ccusage…' : 'нет данных';
+      els.statusText.textContent = state.loading ? 'querying ccusage…' : 'no data';
       return;
     }
-    const time = new Date(data.fetchedAt).toLocaleTimeString('ru-RU', { hour12: false });
+    const time = new Date(data.fetchedAt).toLocaleTimeString('en-GB', { hour12: false });
     if (data.stale) {
       els.status.dataset.state = 'error';
-      els.statusText.textContent = `данные от ${time} · ccusage не ответил`;
+      els.statusText.textContent = `data from ${time} · ccusage failed`;
     } else if (data.cached) {
       els.status.dataset.state = 'cached';
-      els.statusText.textContent = `обновлено ${time} · из кэша, ${data.ageSeconds} с назад`;
+      els.statusText.textContent = `updated ${time} · cached, ${data.ageSeconds} s ago`;
     } else {
       els.status.dataset.state = 'fresh';
-      els.statusText.textContent = `обновлено ${time} · свежий снимок`;
+      els.statusText.textContent = `updated ${time} · fresh snapshot`;
     }
   }
 
   function renderProviders() {
-    const items = [{ name: 'all', label: 'все' }, ...state.providers.map((name) => ({ name, label: name }))];
+    const items = [{ name: 'all', label: 'all' }, ...state.providers.map((name) => ({ name, label: name }))];
     els.providers.innerHTML = items
       .map((item) => {
         const active = item.name === state.selectedProvider;
@@ -366,23 +366,23 @@
     let breakdown;
     if (agg.total > 0) {
       const parts = [
-        bdItem('input', 'вход', agg.input),
-        bdItem('output', 'выход', agg.output),
-        bdItem('cache', 'кэш чтение', agg.cacheRead),
+        bdItem('input', 'input', agg.input),
+        bdItem('output', 'output', agg.output),
+        bdItem('cache', 'cache read', agg.cacheRead),
       ];
-      if (agg.cacheWrite > 0) parts.push(bdItem('write', 'кэш запись', agg.cacheWrite));
+      if (agg.cacheWrite > 0) parts.push(bdItem('write', 'cache write', agg.cacheWrite));
       breakdown = parts.join('');
     } else {
-      breakdown = '<span class="bd-empty">нет токенов за период</span>';
+      breakdown = '<span class="bd-empty">no tokens in this period</span>';
     }
 
     const costHtml = agg.total > 0
-      ? `≈ ${fmtCost(agg.cost)}${unpriced.length ? ` <span class="metric-unpriced" title="Без прайса: ${esc(unpriced.join(', '))}">· ${unpriced.length} без цены</span>` : ''}`
+      ? `≈ ${fmtCost(agg.cost)}${unpriced.length ? ` <span class="metric-unpriced" title="Unpriced: ${esc(unpriced.join(', '))}">· ${unpriced.length} unpriced</span>` : ''}`
       : '—';
 
     return `<button class="metric${active ? ' is-active' : ''}" type="button" data-window="${win.id}" aria-pressed="${active}">
       <span class="metric-top"><span class="metric-label">${win.label}</span><span class="metric-range">${esc(rangeLabel(win.id))}</span></span>
-      <span class="metric-value${agg.total > 0 ? '' : ' is-empty'}">${agg.total > 0 ? fmtTokens(agg.total) : 'нет данных'}</span>
+      <span class="metric-value${agg.total > 0 ? '' : ' is-empty'}">${agg.total > 0 ? fmtTokens(agg.total) : 'no data'}</span>
       <span class="metric-costrow"><span class="metric-cost">${costHtml}</span>${trendHtml(win.id, agg)}</span>
       <span class="metric-meter" aria-hidden="true">${segments}</span>
       <span class="metric-breakdown">${breakdown}</span>
@@ -459,18 +459,18 @@
 
   function tooltipHtml(p) {
     const d = parseIso(p.date);
-    const title = `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
+    const title = `${MONTHS_LONG[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
     const rows = [];
     const add = (cls, label, value) => {
       if (value > 0) {
         rows.push(`<div class="tt-row"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
       }
     };
-    add('input', 'вход', p.input);
-    add('output', 'выход', p.output);
-    add('write', 'кэш запись', p.cacheWrite);
+    add('input', 'input', p.input);
+    add('output', 'output', p.output);
+    add('write', 'cache write', p.cacheWrite);
     const cache = p.cacheRead > 0
-      ? `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-cache"></i>кэш чтение</span><span class="tt-val">${fmtFull(p.cacheRead)}</span></div><div class="tt-note">кэш чтения не входит в высоту столбцов</div>`
+      ? `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-cache"></i>cache read</span><span class="tt-val">${fmtFull(p.cacheRead)}</span></div><div class="tt-note">cache reads are not in the bar height</div>`
       : '';
     const agents = state.selectedProvider === 'all'
       ? p.agents
@@ -479,7 +479,7 @@
           .join('')
       : '';
     return `<div class="tt-date">${title}</div>
-      <div class="tt-total"><strong>${fmtFull(p.total)}</strong> токенов · ≈ ${fmtCost(p.cost)}</div>
+      <div class="tt-total"><strong>${fmtFull(p.total)}</strong> tokens · ≈ ${fmtCost(p.cost)}</div>
       ${rows.join('')}${cache}${agents ? `<div class="tt-agents">${agents}</div>` : ''}`;
   }
 
@@ -503,13 +503,13 @@
     const points = chartPoints;
     const rangeText = `${RANGE_TITLE[state.chartRange]} · ${points.length ? fmtRange(points[0].date, points[points.length - 1].date) : fmtDay(state.data.today)}`;
     if (!points.length || points.every((p) => p.fresh <= 0)) {
-      els.chart.innerHTML = '<div class="chart-placeholder">нет токенов без кэш чтения</div>';
-      els.chartSub.textContent = `${rangeText} · без кэш чтения`;
+      els.chart.innerHTML = '<div class="chart-placeholder">no tokens without cache reads</div>';
+      els.chartSub.textContent = `${rangeText} · excluding cache reads`;
       els.chartFoot.textContent = '';
       return;
     }
 
-    els.chartSub.textContent = `${rangeText} · без кэш чтения`;
+    els.chartSub.textContent = `${rangeText} · excluding cache reads`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
     const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
@@ -578,7 +578,7 @@
     }
 
     const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
-    const aria = `Столбчатая диаграмма токенов по дням без кэш чтения, диапазон: ${RANGE_TITLE[state.chartRange]}. Пик ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} токенов.`;
+    const aria = `Daily token bars excluding cache reads, range: ${RANGE_TITLE[state.chartRange]}. Peak ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} tokens.`;
 
     const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
@@ -613,7 +613,7 @@
     });
 
     const active = points.filter((p) => p.fresh > 0);
-    els.chartFoot.innerHTML = `<span>пик: ${fmtDay(peak.date)} · ${fmtTokens(peak.fresh)}</span><span>${active.length} из ${points.length} дн. с токенами</span>`;
+    els.chartFoot.innerHTML = `<span>peak: ${fmtDay(peak.date)} · ${fmtTokens(peak.fresh)}</span><span>${active.length} of ${points.length} days with tokens</span>`;
   }
 
   function renderAgents(agg) {
@@ -636,7 +636,7 @@
         return `<span><i class="dot" style="background:${AGENT_PALETTE[i % AGENT_PALETTE.length]}"></i>${esc(a.name)} <span class="pct">${pct}% · ${fmtTokens(a.total)}</span></span>`;
       })
       .join('');
-    els.agents.innerHTML = `<div class="agents-head"><span class="agents-title">Провайдеры</span></div>
+    els.agents.innerHTML = `<div class="agents-head"><span class="agents-title">Providers</span></div>
       <div class="agents-bar" aria-hidden="true">${bars}</div>
       <div class="agents-legend">${legend}</div>`;
   }
@@ -655,7 +655,7 @@
     renderAgents(agg);
     const rows = [...agg.models.values()].filter((m) => m.total > 0).sort((a, b) => b.total - a.total);
     if (!rows.length) {
-      els.models.innerHTML = '<p class="model-empty">Нет моделей за этот период.</p>';
+      els.models.innerHTML = '<p class="model-empty">No models in this period.</p>';
       els.modelsNote.textContent = '';
       return;
     }
@@ -664,24 +664,24 @@
       .map((m) => {
         const { agent, label } = parseModelName(m.name);
         const share = Math.min(100, (m.total / total) * 100);
-        const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1).replace('.', ',');
+        const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1);
         const chip = agent ? `<span class="agent-chip">${esc(agent)}</span>` : '';
         const cost = m.missing
-          ? '<span class="noprice" title="Модели нет в прайсе LiteLLM">без цены</span>'
+          ? '<span class="noprice" title="Model has no LiteLLM price">no price</span>'
           : `<span class="model-cost">${fmtCost(m.cost)}</span>`;
-        return `<tr class="model-row" data-model="${esc(m.name)}" title="Открыть статистику модели">
+        return `<tr class="model-row" data-model="${esc(m.name)}" title="Open model stats">
           <td><button class="model-link" type="button" data-model="${esc(m.name)}"><span class="model-name">${chip}<span class="model-label">${esc(label)}</span></span></button></td>
-          <td class="num" title="${fmtFull(m.total)} токенов">${fmtTokens(m.total)}</td>
+          <td class="num" title="${fmtFull(m.total)} tokens">${fmtTokens(m.total)}</td>
           <td><div class="share-wrap"><span>${shareStr}%</span><span class="share-track" aria-hidden="true"><span class="share-fill" style="width:${share.toFixed(2)}%"></span></span></div></td>
           <td class="num">${cost}</td>
         </tr>`;
       })
       .join('');
     els.models.innerHTML = `<div class="models-scroll"><table class="models-table">
-      <thead><tr><th>Модель</th><th class="num col-tokens">Токены</th><th class="num col-share">Доля</th><th class="num col-cost">Цена</th></tr></thead>
+      <thead><tr><th>Model</th><th class="num col-tokens">Tokens</th><th class="num col-share">Share</th><th class="num col-cost">Cost</th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>`;
-    els.modelsNote.textContent = 'клик по модели — подробная статистика';
+    els.modelsNote.textContent = 'click a model for detailed stats';
   }
 
   function emptyModel(name) {
@@ -739,10 +739,10 @@
   function breakdownHtml(m) {
     const total = m.total || 1;
     const parts = [
-      ['input', 'вход', m.input],
-      ['output', 'выход', m.output],
-      ['cache', 'кэш чтение', m.cacheRead],
-      ['write', 'кэш запись', m.cacheWrite],
+      ['input', 'input', m.input],
+      ['output', 'output', m.output],
+      ['cache', 'cache read', m.cacheRead],
+      ['write', 'cache write', m.cacheWrite],
     ];
     const segs = parts
       .filter(([, , value]) => value > 0)
@@ -750,7 +750,7 @@
       .join('');
     const rows = parts
       .map(([cls, label, value]) => {
-        const pct = ((value / total) * 100).toFixed(1).replace('.', ',');
+        const pct = ((value / total) * 100).toFixed(1);
         return `<span class="break-item"><i class="dot dot-${cls}"></i>${label} <b>${fmtTokens(value)}</b> <em>${pct}%</em></span>`;
       })
       .join('');
@@ -791,16 +791,16 @@
     const cols = bars
       .map((b) => {
         const h = maxFresh > 0 ? Math.max(3, Math.round((b.fresh / maxFresh) * 100)) : 3;
-        const tip = `${fmtDay(b.iso)}: ${fmtFull(b.fresh)} токенов без кэша, всего ${fmtFull(b.total)}`;
+        const tip = `${fmtDay(b.iso)}: ${fmtFull(b.fresh)} tokens excluding cache, ${fmtFull(b.total)} total`;
         return `<span class="spark-col" title="${tip}"><i class="spark-bar${b.fresh > 0 ? '' : ' is-zero'}" style="height:${b.fresh > 0 ? h : 3}%"></i></span>`;
       })
       .join('');
     const first = bars[0].iso;
     const last = bars[bars.length - 1].iso;
     const foot = active > 0
-      ? `пик: ${fmtDay(peakDate)} · ${fmtTokens(peakFresh)} · ${active} из 30 дн.`
-      : 'нет токенов без кэш чтения за 30 дней';
-    return `<div class="spark" role="img" aria-label="Токены модели по дням за последние 30 дней без кэш чтения">${cols}</div>
+      ? `peak: ${fmtDay(peakDate)} · ${fmtTokens(peakFresh)} · ${active} of 30 days`
+      : 'no tokens without cache reads in the last 30 days';
+    return `<div class="spark" role="img" aria-label="Model tokens by day for the last 30 days, excluding cache reads">${cols}</div>
       <div class="spark-axis"><span>${fmtDay(first)}</span><span>${fmtDay(last)}</span></div>
       <p class="dsec-foot">${foot}</p>`;
   }
@@ -822,7 +822,7 @@
       trend = trendMarkup(changeFrom(cur.total, prev.total), spec.trendLabel, prev.total);
     } else {
       const avg = cur.activeDays ? cur.total / cur.activeDays : 0;
-      trend = cur.activeDays ? `<span class="metric-trend flat"><em>в среднем</em> ${fmtTokens(avg)}/день</span>` : '';
+      trend = cur.activeDays ? `<span class="metric-trend flat"><em>avg</em> ${fmtTokens(avg)}/day</span>` : '';
     }
 
     els.dialogTitle.textContent = label;
@@ -833,40 +833,40 @@
       .filter(Boolean)
       .join('<span class="meta-sep">·</span>');
 
-    const costValue = cur.missing ? 'без цены' : `≈ ${fmtCost(cur.cost)}`;
-    const costSub = cur.missing ? 'модели нет в прайсе LiteLLM' : 'оценка по прайсу LiteLLM';
-    const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1).replace('.', ',');
+    const costValue = cur.missing ? 'no price' : `≈ ${fmtCost(cur.cost)}`;
+    const costSub = cur.missing ? 'model has no LiteLLM price' : 'estimate from LiteLLM pricing';
+    const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1);
 
     els.dialogBody.innerHTML = `
       <div class="dialog-stats">
         <div class="dstat">
-          <span class="dstat-label">Токены</span>
-          <span class="dstat-value" title="${fmtFull(cur.total)} токенов">${fmtTokens(cur.total)}</span>
-          <span class="dstat-sub">${shareStr}% периода</span>
+          <span class="dstat-label">Tokens</span>
+          <span class="dstat-value" title="${fmtFull(cur.total)} tokens">${fmtTokens(cur.total)}</span>
+          <span class="dstat-sub">${shareStr}% of period</span>
           ${trend}
         </div>
         <div class="dstat">
-          <span class="dstat-label">Стоимость</span>
+          <span class="dstat-label">Cost</span>
           <span class="dstat-value${cur.missing ? ' is-muted' : ''}">${costValue}</span>
           <span class="dstat-sub">${costSub}</span>
         </div>
         <div class="dstat">
-          <span class="dstat-label">Активных дней</span>
+          <span class="dstat-label">Active days</span>
           <span class="dstat-value">${cur.activeDays}</span>
-          <span class="dstat-sub">последний: ${cur.lastDate ? fmtDay(cur.lastDate) : '—'}</span>
+          <span class="dstat-sub">last: ${cur.lastDate ? fmtDay(cur.lastDate) : '—'}</span>
         </div>
         <div class="dstat">
-          <span class="dstat-label">Пик периода</span>
+          <span class="dstat-label">Period peak</span>
           <span class="dstat-value">${cur.peakTotal > 0 ? fmtTokens(cur.peakTotal) : '—'}</span>
-          <span class="dstat-sub">${cur.peakDate ? fmtDay(cur.peakDate) : 'нет токенов'}</span>
+          <span class="dstat-sub">${cur.peakDate ? fmtDay(cur.peakDate) : 'no tokens'}</span>
         </div>
       </div>
       <section class="dsec">
-        <h4>Структура токенов <span class="dsec-hint">за период</span></h4>
+        <h4>Token breakdown <span class="dsec-hint">for period</span></h4>
         ${breakdownHtml(cur)}
       </section>
       <section class="dsec">
-        <h4>Последние 30 дней <span class="dsec-hint">без кэш чтения</span></h4>
+        <h4>Last 30 days <span class="dsec-hint">excluding cache reads</span></h4>
         ${sparklineHtml(name)}
       </section>`;
 
@@ -886,13 +886,13 @@
     els.metrics.innerHTML = WINDOWS.map(
       () => `<div class="metric skeleton" aria-hidden="true"><span class="sk sk-sm"></span><span class="sk sk-lg"></span><span class="sk sk-md"></span><span class="sk sk-bar"></span></div>`,
     ).join('');
-    els.chart.innerHTML = '<div class="chart-placeholder">считываю ccusage…</div>';
-    els.chartSub.textContent = 'суточные итоги ccusage';
+    els.chart.innerHTML = '<div class="chart-placeholder">loading ccusage…</div>';
+    els.chartSub.textContent = 'daily ccusage totals';
     els.chartFoot.textContent = '';
     els.agents.innerHTML = '';
-    els.models.innerHTML = '<p class="skeleton-text">считываю ccusage…</p>';
+    els.models.innerHTML = '<p class="skeleton-text">loading ccusage…</p>';
     els.modelsNote.textContent = '';
-    els.modelsSub.textContent = 'выберите период';
+    els.modelsSub.textContent = 'choose a period';
   }
 
   async function loadUsage() {
@@ -900,18 +900,18 @@
     state.loading = true;
     setBusy(true);
     els.status.dataset.state = 'idle';
-    els.statusText.textContent = state.data ? 'проверяю кэш ccusage…' : 'запрос ccusage…';
+    els.statusText.textContent = state.data ? 'checking ccusage cache…' : 'querying ccusage…';
     try {
       const res = await fetch('/api/usage', { cache: 'no-store' });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
-      if (!Array.isArray(body.days)) throw new Error('неожиданный ответ сервера');
+      if (!Array.isArray(body.days)) throw new Error('unexpected server response');
       state.data = body;
       initProviders();
       renderProviders();
       renderAll();
       if (body.stale && body.error) {
-        showBanner(`ccusage не ответил: ${body.error}. Показан предыдущий снимок.`, true);
+        showBanner(`ccusage failed: ${body.error}. Showing the previous snapshot.`, true);
       } else {
         hideBanner();
       }
@@ -919,18 +919,18 @@
       const message = err && err.message ? err.message : String(err);
       if (state.data) {
         renderStatus();
-        showBanner(`Не удалось обновить данные: ${message}. Оставлен прежний снимок.`, true);
+        showBanner(`Refresh failed: ${message}. Keeping the previous snapshot.`, true);
       } else {
         els.status.dataset.state = 'error';
-        els.statusText.textContent = 'ccusage не ответил';
+        els.statusText.textContent = 'ccusage failed';
         els.metrics.innerHTML = '';
-        els.chart.innerHTML = '<div class="chart-placeholder">ccusage не ответил</div>';
-        els.chartSub.textContent = 'суточные итоги ccusage';
+        els.chart.innerHTML = '<div class="chart-placeholder">ccusage failed</div>';
+        els.chartSub.textContent = 'daily ccusage totals';
         els.chartFoot.textContent = '';
         els.agents.innerHTML = '';
-        els.models.innerHTML = '<p class="model-empty">Нет данных. Проверьте сервис ccusage-dashboard и нажмите «повторить».</p>';
+        els.models.innerHTML = '<p class="model-empty">No data. Check the ccusage-dashboard service and press retry.</p>';
         els.modelsNote.textContent = '';
-        showBanner(`Не удалось получить данные ccusage: ${message}`, true);
+        showBanner(`Failed to get ccusage data: ${message}`, true);
       }
     } finally {
       state.loading = false;

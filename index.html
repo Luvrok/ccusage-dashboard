@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ccusage — расход токенов</title>
+  <title>ccusage — token usage</title>
+  <meta name="description" content="Local dashboard for ccusage token usage across OpenCode, pi and other coding agents.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -12,46 +13,46 @@
     <header class="masthead">
       <div class="masthead-main">
         <p class="eyebrow">ccusage · localhost:11436</p>
-        <h1>Расход токенов</h1>
-        <p class="lede">OpenCode и pi · снимок ccusage при загрузке страницы, не чаще раза в минуту</p>
+        <h1>Token usage</h1>
+        <p class="lede">OpenCode and pi · one ccusage snapshot per page load, at most once a minute</p>
       </div>
       <div class="masthead-side">
         <div class="provider-pick">
-          <span class="provider-label">Провайдер</span>
-          <div class="segmented" id="providers" role="group" aria-label="Провайдер"></div>
+          <span class="provider-label">Provider</span>
+          <div class="segmented" id="providers" role="group" aria-label="Provider"></div>
         </div>
         <div class="masthead-actions">
           <p class="status" id="status" data-state="idle" aria-live="polite">
             <span class="pulse" aria-hidden="true"></span>
-            <span id="status-text">запрос ccusage…</span>
+            <span id="status-text">querying ccusage…</span>
           </p>
-          <button class="refresh" id="refresh" type="button">обновить</button>
+          <button class="refresh" id="refresh" type="button">refresh</button>
         </div>
       </div>
     </header>
 
     <div class="banner" id="banner" role="alert" hidden></div>
 
-    <section class="metrics" id="metrics" aria-label="Сводка по периодам"></section>
+    <section class="metrics" id="metrics" aria-label="Usage by period"></section>
 
     <section class="workspace">
       <article class="panel chart-panel">
         <header class="panel-head">
           <div>
-            <h2>Токены по дням</h2>
-            <p class="panel-sub" id="chart-sub">суточные итоги ccusage</p>
+            <h2>Tokens by day</h2>
+            <p class="panel-sub" id="chart-sub">daily ccusage totals</p>
           </div>
-          <div class="segmented" role="group" aria-label="Диапазон графика">
-            <button type="button" data-range="30" class="is-active" aria-pressed="true">30 дн</button>
-            <button type="button" data-range="90" aria-pressed="false">90 дн</button>
-            <button type="button" data-range="all" aria-pressed="false">всё</button>
+          <div class="segmented" role="group" aria-label="Chart range">
+            <button type="button" data-range="30" class="is-active" aria-pressed="true">30d</button>
+            <button type="button" data-range="90" aria-pressed="false">90d</button>
+            <button type="button" data-range="all" aria-pressed="false">all</button>
           </div>
         </header>
         <div class="legend" aria-hidden="true">
-          <span class="legend-item"><i class="dot dot-input"></i>вход</span>
-          <span class="legend-item"><i class="dot dot-output"></i>выход</span>
-          <span class="legend-item"><i class="dot dot-write"></i>кэш запись</span>
-          <span class="legend-item"><i class="line-swatch"></i>среднее 7 дн</span>
+          <span class="legend-item"><i class="dot dot-input"></i>Input</span>
+          <span class="legend-item"><i class="dot dot-output"></i>Output</span>
+          <span class="legend-item"><i class="dot dot-write"></i>Cache write</span>
+          <span class="legend-item"><i class="line-swatch"></i>7-day average</span>
         </div>
         <div class="chart-wrap">
           <div id="chart"></div>
@@ -63,8 +64,8 @@
       <article class="panel models-panel">
         <header class="panel-head">
           <div>
-            <h2>Модели</h2>
-            <p class="panel-sub" id="models-sub">выберите период</p>
+            <h2>Models</h2>
+            <p class="panel-sub" id="models-sub">choose a period</p>
           </div>
         </header>
         <div class="agents" id="agents"></div>
@@ -74,9 +75,9 @@
     </section>
 
     <footer class="foot">
-      <p>Стоимость — оценка ccusage по прайсу LiteLLM; модели без прайса видны в токенах, но в сумму не входят.</p>
-      <p>График не учитывает кэш чтения (он занимает почти весь объём): столбцы — вход, выход и запись кэша, линия — среднее за 7 дней. Кэш чтения остаётся в карточках, таблице и подсказке.</p>
-      <p>Сервер держит снимок 60 секунд в памяти и запускает ccusage только при следующем запросе после истечения срока. ccusage пишет лишь фиксированный прайс-кэш в <span class="mono">~/.cache/ccusage</span>.</p>
+      <p>Cost is a ccusage estimate from LiteLLM pricing; unpriced models are shown in tokens but excluded from the total cost.</p>
+      <p>The chart excludes cache reads (they usually dominate the volume): bars are input, output and cache writes; the line is a 7-day rolling average. Cache reads stay in the cards, the model table and the chart tooltip.</p>
+      <p>The server keeps a snapshot in memory for 60 seconds and runs ccusage only when the next request arrives after it expires. ccusage itself only maintains a fixed pricing cache under <span class="mono">~/.cache/ccusage</span>.</p>
     </footer>
   </div>
 
@@ -84,11 +85,11 @@
     <div class="dialog-box">
       <header class="dialog-head">
         <div class="dialog-heading">
-          <p class="eyebrow">модель</p>
+          <p class="eyebrow">model</p>
           <h3 id="model-dialog-title"></h3>
           <div class="dialog-meta" id="dialog-meta"></div>
         </div>
-        <button class="dialog-close" id="dialog-close" type="button" aria-label="Закрыть">×</button>
+        <button class="dialog-close" id="dialog-close" type="button" aria-label="Close">×</button>
       </header>
       <div class="dialog-body" id="dialog-body"></div>
     </div>

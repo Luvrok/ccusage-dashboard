@@ -3,6 +3,8 @@ Description=ccusage usage dashboard on 127.0.0.1:11436
 
 [Service]
 ExecStart=%h/HOME/projects/ccusage-dashboard/server.py
+Environment=CCUSAGE_TELEMETRY_DISABLED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
 Restart=on-failure
 RestartSec=2
 

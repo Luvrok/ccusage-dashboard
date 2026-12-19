@@ -1,0 +1,14 @@
+.git
+.gitignore
+.playwright-mcp
+__pycache__
+*.pyc
+*.md
+LICENSE
+Dockerfile
+docker-compose.yml
+flake.nix
+flake.lock
+nix/
+ccusage-dashboard.service
+docs/

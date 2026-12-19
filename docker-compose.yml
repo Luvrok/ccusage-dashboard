@@ -1,0 +1,25 @@
+services:
+  ccusage-dashboard:
+    build: .
+    image: ccusage-dashboard:local
+    container_name: ccusage-dashboard
+    restart: unless-stopped
+    ports:
+      # loopback only; terminate TLS and auth in a reverse proxy for public use
+      - "127.0.0.1:11436:11436"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "11436"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      OPENCODE_DATA_DIR: "/data/opencode"
+      PI_AGENT_DIR: "/data/pi-agent"
+      TZ: "${TZ:-UTC}"
+    volumes:
+      # adjust paths or remove a mount if you do not use that agent
+      - "${HOME}/.local/share/opencode:/data/opencode:ro"
+      - "${HOME}/.pi/agent:/data/pi-agent:ro"
+      # persist ccusage's fixed pricing cache across container rebuilds
+      - ccusage-cache:/home/dashboard/.cache/ccusage
+
+volumes:
+  ccusage-cache:
