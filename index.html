@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ccusage — расход токенов</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="frame">
+    <header class="masthead">
+      <div class="masthead-main">
+        <p class="eyebrow">ccusage · localhost:11436</p>
+        <h1>Расход токенов</h1>
+        <p class="lede">OpenCode и pi · снимок ccusage при загрузке страницы, не чаще раза в минуту</p>
+      </div>
+      <div class="masthead-side">
+        <p class="status" id="status" data-state="idle" aria-live="polite">
+          <span class="pulse" aria-hidden="true"></span>
+          <span id="status-text">запрос ccusage…</span>
+        </p>
+        <button class="refresh" id="refresh" type="button">обновить</button>
+      </div>
+    </header>
+
+    <div class="banner" id="banner" role="alert" hidden></div>
+
+    <section class="metrics" id="metrics" aria-label="Сводка по периодам"></section>
+
+    <section class="workspace">
+      <article class="panel chart-panel">
+        <header class="panel-head">
+          <div>
+            <h2>Токены по дням</h2>
+            <p class="panel-sub" id="chart-sub">суточные итоги ccusage</p>
+          </div>
+          <div class="segmented" role="group" aria-label="Диапазон графика">
+            <button type="button" data-range="30" class="is-active" aria-pressed="true">30 дн</button>
+            <button type="button" data-range="90" aria-pressed="false">90 дн</button>
+            <button type="button" data-range="all" aria-pressed="false">всё</button>
+          </div>
+        </header>
+        <div class="legend" aria-hidden="true">
+          <span class="legend-item"><i class="dot dot-cache"></i>кэш чтение</span>
+          <span class="legend-item"><i class="dot dot-input"></i>вход</span>
+          <span class="legend-item"><i class="dot dot-output"></i>выход</span>
+          <span class="legend-item"><i class="dot dot-write"></i>кэш запись</span>
+        </div>
+        <div class="chart-wrap">
+          <div id="chart"></div>
+          <div class="tooltip" id="tooltip" hidden></div>
+        </div>
+        <footer class="chart-foot" id="chart-foot"></footer>
+      </article>
+
+      <article class="panel models-panel">
+        <header class="panel-head">
+          <div>
+            <h2>Модели</h2>
+            <p class="panel-sub" id="models-sub">выберите период</p>
+          </div>
+        </header>
+        <div class="agents" id="agents"></div>
+        <div class="model-list" id="models"></div>
+      </article>
+    </section>
+
+    <footer class="foot">
+      <p>Стоимость — оценка ccusage по прайсу LiteLLM; модели без прайса видны в токенах, но в сумму не входят.</p>
+      <p>Сервер держит снимок 60 секунд в памяти и запускает ccusage только при следующем запросе после истечения срока. ccusage пишет лишь фиксированный прайс-кэш в <span class="mono">~/.cache/ccusage</span>.</p>
+    </footer>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

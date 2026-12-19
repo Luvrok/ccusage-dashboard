@@ -1,0 +1,10 @@
+[Unit]
+Description=ccusage usage dashboard on 127.0.0.1:11436
+
+[Service]
+ExecStart=%h/HOME/projects/ccusage-dashboard/server.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
