@@ -138,4 +138,6 @@ Checked locally against a running instance:
   to the agent split (`opencode`, `pi`). With the database mounted read-only in
   Docker (Podman `--userns=keep-id`) and in the Nix package, the provider list
   includes `opencode-go`, `opencode`, `llama-swap`, `pi` and the other detected
-  providers; provider token sums equal the ccusage daily totals.
+  providers; provider token sums equal the ccusage daily totals. Rhythm uses
+  the same rows (weekday/hour buckets only, no message text); activity heatmap
+  and insights are derived from the cached daily snapshot.

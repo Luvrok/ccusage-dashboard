@@ -204,6 +204,9 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
 - **Docker shows an empty dashboard**: mount the agent data directories to
   `/data/opencode` and `/data/pi-agent` (read-only) and set
   `OPENCODE_DATA_DIR` / `PI_AGENT_DIR` accordingly.
+- **Rhythm panel is empty for `pi`**: it uses hourly timestamps from OpenCode's
+  database, which pi sessions do not expose here. Heatmap, cards, chart and
+  models still include pi. Selecting an OpenCode provider fills Rhythm.
 - **Provider list only shows `opencode` and `pi`**: the OpenCode database was
   not readable (or the schema is new), so the dashboard fell back to the
   ccusage agent split. Check that `OPENCODE_DATA_DIR` points to the directory

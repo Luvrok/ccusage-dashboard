@@ -74,6 +74,20 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   Ranges: 30 days / 90 days / all time.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
   token structure, and a 30-day sparkline excluding cache reads.
+- **Sparklines in every period card**: a compact daily fresh-token trend next
+  to the big number.
+- **Activity heatmap**: 12-week GitHub-style calendar of fresh tokens
+  (excluding cache reads), following the selected provider; hover for the
+  exact day, total and cost.
+- **Rhythm**: weekday × local-hour heatmap built from OpenCode message
+  timestamps (fresh tokens and requests per cell), also filtered by
+  provider. `pi` has no hourly timestamps in this view, so it shows a note
+  there while staying available everywhere else.
+- **Insights**: all-time cache read share, average fresh tokens and cost per
+  active day, peak day, busiest weekday and active days in the last 30.
+- **Grid layout**: CSS grid with fixed 12 px gaps; the chart and model panels
+  share a compact height, and the lower activity row has equal-height panels
+  with no leftover holes.
 - **Dark and light themes**: follows your system preference on first load; the
   header toggle switches immediately and remembers your choice.
 - **Localhost and bounded disk use**: the server runs ccusage at most once per

@@ -171,9 +171,11 @@ def opencode_db_path():
 def load_opencode_provider_usage():
     """Read OpenCode's SQLite database read-only for provider attribution.
 
-    Returns {date: {model: {provider: {input, output, cacheRead, cacheWrite,
-    reasoning}}}} or None when the database is unavailable or unreadable.
-    Only fixed SQL is used; no request data reaches the query.
+    Returns {"days": {date: {model: {provider: {input, output, cacheRead,
+    cacheWrite, reasoning}}}}, "rhythm": {provider: {tokens: [168],
+    requests: [168]}}} or None when the database is unavailable or
+    unreadable. Rhythm cells are indexed by local weekday (Monday = 0) * 24 +
+    hour. Only fixed SQL is used; no request data reaches the query.
     """
     path = opencode_db_path()
     if not path.is_file():
@@ -191,6 +193,7 @@ def load_opencode_provider_usage():
         con.close()
 
     usage = {}
+    rhythm = {}
     for provider, model, created, inp, out, reasoning, cache_read, cache_write in rows:
         try:
             created = int(created)
@@ -199,7 +202,7 @@ def load_opencode_provider_usage():
         if created <= 0:
             continue
         try:
-            day = dt.datetime.fromtimestamp(created / 1000.0).strftime("%Y-%m-%d")
+            local = dt.datetime.fromtimestamp(created / 1000.0)
         except (OverflowError, OSError, ValueError):
             continue
         values = (
@@ -211,8 +214,9 @@ def load_opencode_provider_usage():
         )
         if not any(values):
             continue
-        model_map = usage.setdefault(day, {}).setdefault(clean_label(model or "unknown"), {})
+        day = local.strftime("%Y-%m-%d")
         pid = provider_label(provider)
+        model_map = usage.setdefault(day, {}).setdefault(clean_label(model or "unknown"), {})
         current = model_map.get(pid)
         if current is None:
             model_map[pid] = {
@@ -227,7 +231,15 @@ def load_opencode_provider_usage():
                 ("input", "output", "cacheRead", "cacheWrite", "reasoning"), values
             ):
                 current[key] += value
-    return usage
+
+        rhythm_entry = rhythm.get(pid)
+        if rhythm_entry is None:
+            rhythm_entry = {"tokens": [0] * 168, "requests": [0] * 168}
+            rhythm[pid] = rhythm_entry
+        index = local.weekday() * 24 + local.hour
+        rhythm_entry["tokens"][index] += values[0] + values[1] + values[3]
+        rhythm_entry["requests"][index] += 1
+    return {"days": usage, "rhythm": rhythm}
 
 
 def allocate_int(total, weights):
@@ -415,7 +427,9 @@ def build_providers_for_day(day, db_day):
 
 
 def build_snapshot(raw, today):
-    db_usage = load_opencode_provider_usage() or {}
+    db_data = load_opencode_provider_usage() or {}
+    db_usage = db_data.get("days") or {}
+    rhythm = db_data.get("rhythm") or {}
     days = []
     for row in raw.get("daily") or []:
         if not isinstance(row, dict):
@@ -437,6 +451,7 @@ def build_snapshot(raw, today):
         "today": today,
         "days": days,
         "unpricedModels": [clean_label(name) for name in unpriced],
+        "rhythm": rhythm,
     }
 
 

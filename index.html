@@ -79,10 +79,54 @@
       </article>
     </section>
 
+    <section class="lower-grid" aria-label="Activity details">
+      <article class="panel heat-panel">
+        <header class="panel-head">
+          <div>
+            <h2>Activity</h2>
+            <p class="panel-sub" id="heat-sub">last 12 weeks · fresh tokens</p>
+          </div>
+        </header>
+        <div class="heat-body">
+          <div class="heat-days" aria-hidden="true">
+            <span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span>
+          </div>
+          <div class="heat-grid" id="heatmap" role="img"></div>
+        </div>
+        <footer class="heat-foot" aria-hidden="true">
+          <span>Less</span>
+          <span class="heat-scale"><i class="lvl-0"></i><i class="lvl-1"></i><i class="lvl-2"></i><i class="lvl-3"></i><i class="lvl-4"></i></span>
+          <span>More</span>
+        </footer>
+      </article>
+
+      <article class="panel rhythm-panel">
+        <header class="panel-head">
+          <div>
+            <h2>Rhythm</h2>
+            <p class="panel-sub" id="rhythm-sub">OpenCode · fresh tokens by local weekday and hour</p>
+          </div>
+        </header>
+        <div class="rhythm-body" id="rhythm"></div>
+      </article>
+
+      <article class="panel insights-panel">
+        <header class="panel-head">
+          <div>
+            <h2>Insights</h2>
+            <p class="panel-sub" id="insights-sub">all time</p>
+          </div>
+        </header>
+        <div class="insights" id="insights"></div>
+      </article>
+    </section>
+
     <footer class="foot">
       <p>© 2027 Luvrok. All rights reserved.</p>
     </footer>
   </div>
+
+  <div class="heat-tip" id="heat-tip" hidden></div>
 
   <dialog class="model-dialog" id="model-dialog" aria-labelledby="model-dialog-title">
     <div class="dialog-box">
