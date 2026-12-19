@@ -24,6 +24,7 @@
             cp ${./index.html} $out/index.html
             cp ${./style.css} $out/style.css
             cp ${./app.js} $out/app.js
+            cp ${./theme.js} $out/theme.js
             cp ${./favicon.svg} $out/favicon.svg
           '';
           package = pkgs.writeShellApplication {

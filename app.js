@@ -12,6 +12,7 @@
   const WINDOW_TITLE = { today: 'today', week: '7 days', month: '30 days', all: 'all time' };
   const RANGE_TITLE = { '30': '30 days', '90': '90 days', all: 'all time' };
   const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', '#8fa3bd'];
+  const THEME_KEY = 'ccusage-dashboard-theme';
 
   const state = {
     data: null,
@@ -38,6 +39,7 @@
     status: document.getElementById('status'),
     statusText: document.getElementById('status-text'),
     refresh: document.getElementById('refresh'),
+    themeToggle: document.getElementById('theme-toggle'),
     banner: document.getElementById('banner'),
     dialog: document.getElementById('model-dialog'),
     dialogTitle: document.getElementById('model-dialog-title'),
@@ -297,6 +299,29 @@
     const prev = aggregate(daysInRange(state.viewDays, spec.prevStart, spec.prevEnd));
     if (agg.total <= 0 && prev.total <= 0) return '';
     return trendMarkup(changeFrom(agg.total, prev.total), spec.trendLabel, prev.total);
+  }
+
+  function currentTheme() {
+    return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  }
+
+  function renderThemeToggle() {
+    const next = currentTheme() === 'light' ? 'dark' : 'light';
+    els.themeToggle.textContent = next;
+    els.themeToggle.setAttribute('aria-label', `Switch to ${next} theme`);
+    els.themeToggle.title = `Switch to ${next} theme`;
+  }
+
+  function setTheme(theme, persist) {
+    document.documentElement.dataset.theme = theme;
+    if (persist) {
+      try {
+        window.localStorage.setItem(THEME_KEY, theme);
+      } catch (_) {
+        /* storage can be blocked; the theme still changes for this page */
+      }
+    }
+    renderThemeToggle();
   }
 
   function setBusy(busy) {
@@ -939,6 +964,22 @@
   }
 
   els.refresh.addEventListener('click', () => loadUsage());
+  els.themeToggle.addEventListener('click', () => {
+    setTheme(currentTheme() === 'light' ? 'dark' : 'light', true);
+  });
+  if (window.matchMedia) {
+    const lightQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const onSchemeChange = (event) => {
+      let saved = null;
+      try {
+        saved = window.localStorage.getItem(THEME_KEY);
+      } catch (_) {
+        saved = null;
+      }
+      if (!saved) setTheme(event.matches ? 'light' : 'dark', false);
+    };
+    if (lightQuery.addEventListener) lightQuery.addEventListener('change', onSchemeChange);
+  }
   els.banner.addEventListener('click', (ev) => {
     if (ev.target.closest('.retry')) loadUsage();
   });
@@ -1006,6 +1047,7 @@
     });
   }
 
+  renderThemeToggle();
   renderProviders();
   renderLoading();
   renderStatus();

@@ -20,7 +20,7 @@ RUN apt-get update \
 ENV HOME=/home/dashboard
 
 WORKDIR /app
-COPY --chown=dashboard:dashboard server.py index.html style.css app.js favicon.svg ./
+COPY --chown=dashboard:dashboard server.py index.html style.css app.js theme.js favicon.svg ./
 
 USER dashboard
 EXPOSE 11436

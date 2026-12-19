@@ -1,127 +1,151 @@
 # ccusage-dashboard
 
-A small single-page, localhost-first dashboard for
-[ccusage](https://github.com/ccusage/ccusage) token usage. It reads usage
-through the `ccusage` CLI and renders one page with periods, trends, a daily
-chart, a provider filter and per-model stats. No database, no frontend build
-step, no external assets.
+**Where did all those tokens go?**
 
-![dashboard screenshot](docs/screenshot.png)
+`ccusage-dashboard` turns [ccusage](https://github.com/ccusage/ccusage) into one
+calm, readable localhost page: token totals for today, 7 days, 30 days and all
+time; cost estimates; trends; a daily chart that stays useful without the
+cache-read flood; and a drill-down for every model.
 
-## Features
+It is deliberately small: Python standard library, vanilla JS/CSS, no build
+step, no database, no telemetry, no external assets. Everything stays on your
+machine unless you decide to expose it.
 
-- **Four periods**: Today, 7 days, 30 days and All time. Each card shows total
-  tokens, estimated cost, input/output/cache breakdown and a trend against the
-  previous period (Today vs yesterday, 7 days vs last week, 30 days vs the
-  prior 30 days; All time shows average tokens per active day).
-- **Provider filter**: `all`, `opencode`, `pi` (any agents ccusage detects).
-  ccusage exposes usage split by agent via `--by-agent`; its JSON does not carry
-  the API provider of a model, so the agents are presented as providers.
-- **Chart without cache reads**: cache reads usually account for ~99% of the
-  volume, so the stacked bars show input, output and cache writes, with a
-  7-day rolling average line. Cache reads remain in the cards, the model table
-  and the hover tooltip. Ranges: 30 days, 90 days, all time.
-- **Model table**: tokens, share and cost for the selected period. Clicking a
-  model opens a stats dialog: tokens, share, trend, cost, active days, period
-  peak, token structure and a 30-day sparkline excluding cache reads.
-- **Live data, bounded disk use**: the server runs `ccusage --json --all
-  --by-agent` at most once per 60 seconds (in-memory cache) and writes nothing
-  to disk. ccusage keeps only its fixed pricing cache in `~/.cache/ccusage`.
-- **Grid layout**: CSS grid, fixed 12 px gaps; on desktop the chart and model
-  panels share the same height and the table scrolls inside its panel.
-- **Fonts**: uses the same system fonts as the author's desktop: `Noto Sans`
-  for UI text and `JetBrains Mono` for data (with fallbacks). Install those
-  fonts locally for the exact look; nothing is downloaded by the page.
+| Dark | Light |
+| --- | --- |
+| ![dashboard, dark theme](docs/screenshot.png) | ![dashboard, light theme](docs/screenshot-light.png) |
 
 ## Quick start
 
-Requirements: Python 3.10+ (standard library only) and `ccusage` 20.x.
+Pick whichever fits your setup. All options open
+<http://127.0.0.1:11436> by default.
+
+### Docker Compose
+
+Bundles Python, Node and the pinned `ccusage@20.1.3`. Edit the mount paths in
+`docker-compose.yml` if your agent data lives elsewhere.
 
 ```sh
-# install ccusage if you do not have it yet
-npm install -g ccusage@20.1.3
-
-# run from the repository root
-./server.py
-# or: python3 server.py --ccusage /path/to/ccusage
+docker compose up -d --build
+docker compose logs -f ccusage-dashboard
 ```
 
-Open <http://127.0.0.1:11436>. If `ccusage` is missing or fails, the page shows
-an error banner explaining what happened instead of failing silently.
+### Nix
 
-Other ways to install and run it — Docker, Docker Compose, Nix flake, systemd
-user service and exposing it through a reverse proxy — are in
-[INSTALL.md](INSTALL.md).
+Flake packages `python3` and `ccusage` from pinned nixpkgs. No global npm or
+Python setup needed.
+
+```sh
+nix run github:Luvrok/ccusage-dashboard
+```
+
+NixOS and Home Manager modules are included; see [INSTALL.md](INSTALL.md).
+
+### Python directly
+
+Requires Python 3.10+ and `ccusage` 20.x.
+
+```sh
+npm install -g ccusage@20.1.3   # if it is not installed yet
+./server.py                     # or: python3 server.py --ccusage /path/to/ccusage
+```
+
+If `ccusage` is missing or fails, the page shows a clear error banner with a
+retry button instead of failing silently. More deployment recipes (systemd user
+unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
+
+## What you get
+
+- **Today, 7 days, 30 days, all time**: total tokens, estimated cost, the
+  input / output / cache breakdown, and a trend against the previous period
+  (Today vs yesterday, 7 days vs last week, 30 days vs the prior 30 days; All
+  time shows average tokens per active day). Click a card to choose the period
+  used by the model panel.
+- **Provider filter**: `all`, `opencode`, `pi`, or any other agent ccusage
+  detects. ccusage exposes per-agent usage with `--by-agent`; it has no API
+  provider field, so agents are presented as providers.
+- **A chart that shows fresh work**: cache reads are usually ~99% of the volume,
+  so bars stack input, output and cache writes, with a 7-day rolling average
+  line. Cache reads stay in the cards, the model table and the hover tooltip.
+  Ranges: 30 days / 90 days / all time.
+- **Model stats on click**: tokens, share, trend, cost, active days, peak,
+  token structure, and a 30-day sparkline excluding cache reads.
+- **Dark and light themes**: follows your system preference on first load; the
+  header toggle switches immediately and remembers your choice.
+- **Localhost and bounded disk use**: the server runs ccusage at most once per
+  60 seconds, caches the snapshot in memory and writes nothing to disk.
+  ccusage only keeps its fixed pricing cache under `~/.cache/ccusage`.
+- **Low dependency surface**: zero Python packages, zero npm packages in the
+  app, no frontend build. The only moving part is `ccusage`, pinned in the
+  Dockerfile and by `flake.lock`.
+
+The interface uses `Noto Sans` for text and `JetBrains Mono` for numbers, the
+same fonts as the author's desktop, with sensible fallbacks. Nothing is
+downloaded by the page; install those fonts locally for the exact look.
 
 ## Configuration
 
-| flag | env | default | description |
-|---|---|---|---|
+| flag | environment | default | description |
+| --- | --- | --- | --- |
 | `--host` | `HOST` | `127.0.0.1` | bind address |
 | `--port` | `PORT` | `11436` | listen port |
 | `--ccusage` | `CCUSAGE_BIN` | `ccusage` | path to the ccusage binary |
 | `--ttl-seconds` | `CACHE_TTL_SECONDS` | `60` | how long a snapshot stays in memory |
-| `--allowed-hosts` | `ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` + bind host | extra comma-separated `Host` names allowed |
+| `--allowed-hosts` | `ALLOWED_HOSTS` | loopback names + bind host | extra comma-separated `Host` names |
 
-Endpoints: `GET /` (single page), `GET /api/usage` (cached JSON snapshot),
-`GET /healthz` (liveness). Only `GET` and `HEAD` are accepted; anything else
-returns `405`.
+Endpoints: `GET /`, `GET /api/usage`, `GET /healthz`. Only `GET` and `HEAD` are
+accepted.
 
 ## Data and disk use
 
-- The server queries `ccusage --json --all --by-agent`, validates and compacts
-  the output in memory, and caches it for `--ttl-seconds`. Reloading the page
-  within that window returns the cached snapshot and does not spawn ccusage.
-- The server writes no files. It is not a database and keeps no history.
-- ccusage itself refreshes a fixed pricing cache with two files under
-  `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in place). `npx`-based
-  installs also use `~/.npm/_npx`; the Docker image and Nix package install
-  ccusage directly.
-- Costs are ccusage estimates from LiteLLM pricing. Local/unpriced models are
-  shown in tokens and marked "no price"; they are excluded from the cost sum.
+- One `ccusage --json --all --by-agent` call at most per TTL. Reloading within
+  the window serves the cached snapshot and does not spawn ccusage again.
+- The server writes no files and keeps no history. ccusage itself maintains a
+  fixed pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB,
+  rewritten in place).
+- Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count
+  in tokens and are marked "no price"; they are excluded from the cost total.
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for the threat model and audit notes. The
-defaults are localhost-only with Host header validation, a strict CSP and no
-authentication. If you expose the dashboard publicly, put it behind a reverse
-proxy with TLS and authentication; do not bind it directly to a public
-interface without that.
+Read [SECURITY.md](SECURITY.md) for the audit and threat model. Defaults are
+localhost-only with `Host` validation, a strict CSP, exact static allowlists and
+no authentication. If you expose it publicly, put it behind a reverse proxy
+with TLS and authentication; see [INSTALL.md](INSTALL.md) for an Nginx example.
 
 ## Development
 
 ```sh
 python3 -m py_compile server.py
 node --check app.js
+node --check theme.js
 ./server.py --port 11436
 ```
 
-No build step, no npm runtime dependencies for the page. The Nix development
-shell provides Python 3 and ccusage:
-
-```sh
-nix develop
-```
+No build step and no npm runtime dependencies for the page. `nix develop`
+drops you into a shell with Python 3 and ccusage.
 
 ## Project layout
 
 ```
 server.py                 HTTP server, ccusage runner, TTL cache, validation
 index.html                single page markup
-app.js                    page state, charts, dialogs, client formatting
-style.css                 grid layout and theme
+app.js                    page state, charts, dialogs, theme toggle
+theme.js                  early theme selection (system preference / saved)
+style.css                 grid layout, dark and light palettes
 favicon.svg               page icon
 ccusage-dashboard.service sample systemd user unit
 Dockerfile                standalone image with Python and ccusage
 docker-compose.yml        local compose example with OpenCode/pi data mounts
-flake.nix                 Nix package, app, dev shell, NixOS/Home Manager modules
+flake.nix + flake.lock    Nix package, app, dev shell, NixOS/Home Manager modules
 nix/module.nix            NixOS module (services.ccusage-dashboard)
 nix/home.nix              Home Manager module (services.ccusage-dashboard)
-docs/screenshot.png       README screenshot
-INSTALL.md                installation and deployment guide
+docs/screenshot.png       README dark screenshot
+docs/screenshot-light.png README light screenshot
+INSTALL.md                installation, reverse proxy and troubleshooting
 SECURITY.md               security audit and deployment notes
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).

@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ccusage — token usage</title>
   <meta name="description" content="Local dashboard for ccusage token usage across OpenCode, pi and other coding agents.">
+  <meta name="color-scheme" content="dark light">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -26,6 +28,7 @@
             <span class="pulse" aria-hidden="true"></span>
             <span id="status-text">querying ccusage…</span>
           </p>
+          <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme">light</button>
           <button class="refresh" id="refresh" type="button">refresh</button>
         </div>
       </div>
