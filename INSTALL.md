@@ -221,9 +221,11 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
   providers detected as local from OpenCode config (loopback `baseURL` or
   `(local)` in the name). If the config is not readable (Docker, other user),
   pass `--local-providers llama-swap,rustingstrata` or set `LOCAL_PROVIDERS`.
-- **Rhythm panel is empty for `pi`**: it uses hourly timestamps from OpenCode's
-  database, which pi sessions do not expose here. Heatmap, cards, chart and
-  models still include pi. Selecting an OpenCode provider fills Rhythm.
+- **Rhythm panel is empty for `pi`**: it and the hourly/4-hour chart views use
+  hourly timestamps from OpenCode's database, which pi sessions do not expose
+  here. Heatmap, cards, daily chart and models still include pi; selecting
+  Today/7 days with `pi` falls back to daily chart bars. Selecting an OpenCode
+  provider fills Rhythm and hourly chart detail.
 - **Provider list only shows `opencode` and `pi`**: the OpenCode database was
   not readable (or the schema is new), so the dashboard fell back to the
   ccusage agent split. Check that `OPENCODE_DATA_DIR` points to the directory

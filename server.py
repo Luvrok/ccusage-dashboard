@@ -301,9 +301,12 @@ def load_opencode_provider_usage():
 
     Returns {"days": {date: {model: {provider: {input, output, cacheRead,
     cacheWrite, reasoning}}}}, "rhythm": {provider: {tokens: [168],
-    requests: [168]}}} or None when the database is unavailable or
-    unreadable. Rhythm cells are indexed by local weekday (Monday = 0) * 24 +
-    hour and tokens are input + output only. Only fixed SQL is used; no
+    requests: [168]}}, "hourly": {date: {provider: {input: [24],
+    output: [24], cacheRead: [24], cacheWrite: [24], requests: [24]}}}} or
+    None when the database is unavailable or unreadable. Rhythm cells are
+    indexed by local weekday (Monday = 0) * 24 + hour and tokens are input +
+    output only. Hourly buckets are local hours of each day and keep the
+    token categories separate for the chart. Only fixed SQL is used; no
     request data reaches the query.
     """
     path = opencode_db_path()
@@ -323,6 +326,7 @@ def load_opencode_provider_usage():
 
     usage = {}
     rhythm = {}
+    hourly = {}
     for provider, model, created, inp, out, reasoning, cache_read, cache_write in rows:
         try:
             created = int(created)
@@ -365,10 +369,28 @@ def load_opencode_provider_usage():
         if rhythm_entry is None:
             rhythm_entry = {"tokens": [0] * 168, "requests": [0] * 168}
             rhythm[pid] = rhythm_entry
-        index = local.weekday() * 24 + local.hour
+        hour = local.hour
+        index = local.weekday() * 24 + hour
         rhythm_entry["tokens"][index] += values[0] + values[1]
         rhythm_entry["requests"][index] += 1
-    return {"days": usage, "rhythm": rhythm}
+
+        day_hourly = hourly.setdefault(day, {})
+        hour_entry = day_hourly.get(pid)
+        if hour_entry is None:
+            hour_entry = {
+                "input": [0] * 24,
+                "output": [0] * 24,
+                "cacheRead": [0] * 24,
+                "cacheWrite": [0] * 24,
+                "requests": [0] * 24,
+            }
+            day_hourly[pid] = hour_entry
+        hour_entry["input"][hour] += values[0]
+        hour_entry["output"][hour] += values[1]
+        hour_entry["cacheRead"][hour] += values[2]
+        hour_entry["cacheWrite"][hour] += values[3]
+        hour_entry["requests"][hour] += 1
+    return {"days": usage, "rhythm": rhythm, "hourly": hourly}
 
 
 def allocate_int(total, weights):
@@ -599,6 +621,16 @@ def build_snapshot(raw, today, extra_local_providers=None):
     db_data = load_opencode_provider_usage() or {}
     db_usage = db_data.get("days") or {}
     rhythm = db_data.get("rhythm") or {}
+    db_hourly = db_data.get("hourly") or {}
+    today_date = dt.date.fromisoformat(today)
+    # hourly detail is only needed for the recent chart/rhythm ranges; trim
+    # the response to the last 31 local days
+    hourly_cutoff = (today_date - dt.timedelta(days=30)).isoformat()
+    hourly = {
+        day: providers
+        for day, providers in db_hourly.items()
+        if isinstance(day, str) and day >= hourly_cutoff
+    }
     days = []
     for row in raw.get("daily") or []:
         if not isinstance(row, dict):
@@ -623,6 +655,7 @@ def build_snapshot(raw, today, extra_local_providers=None):
         "days": days,
         "unpricedModels": [clean_label(name) for name in unpriced],
         "rhythm": rhythm,
+        "hourly": hourly,
     }
 
 

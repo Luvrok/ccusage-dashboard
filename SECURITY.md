@@ -143,9 +143,11 @@ Checked locally against a running instance:
   to the agent split (`opencode`, `pi`). With the database mounted read-only in
   Docker (Podman `--userns=keep-id`) and in the Nix package, the provider list
   includes `opencode-go`, `opencode`, `llama-swap`, `pi` and the other detected
-  providers; provider token sums equal the ccusage daily totals. Rhythm uses
-  the same rows (weekday/hour buckets only, no message text); activity heatmap
-  and insights are derived from the cached daily snapshot. Local providers
+  providers; provider token sums equal the ccusage daily totals. Rhythm and
+  the hourly/4-hour charts use the same rows (per-day hourly buckets for the
+  last 31 local days and all-time weekday/hour aggregates only, no message
+  text); activity heatmap and insights are derived from the cached daily
+  snapshot. Local providers
   detected from loopback `baseURL`/`(local)` config entries (or
   `LOCAL_PROVIDERS`) get cost 0 and "no price" model entries: `llama-swap`
   local `inkling` no longer inherits LiteLLM's paid `inkling` price, and the

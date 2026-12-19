@@ -10,7 +10,7 @@
     { id: 'all', label: 'All time' },
   ];
   const WINDOW_TITLE = { today: 'today', week: '7 days', month: '30 days', all: 'all time' };
-  const RANGE_TITLE = { '30': '30 days', '90': '90 days', all: 'all time' };
+  const PERIOD_TITLE = { '7': 'last 7 days', '30': 'last 30 days', all: 'all time' };
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
@@ -22,15 +22,18 @@
     providers: [],
     selectedProvider: 'all',
     selectedWindow: 'month',
-    chartRange: '30',
+    heatPeriod: '30',
+    rhythmPeriod: '30',
     loading: false,
   };
 
   const els = {
     metrics: document.getElementById('metrics'),
     chart: document.getElementById('chart'),
+    chartTitle: document.getElementById('chart-title'),
     chartSub: document.getElementById('chart-sub'),
     chartFoot: document.getElementById('chart-foot'),
+    avgLegend: document.getElementById('avg-legend'),
     chartWrap: document.querySelector('.chart-wrap'),
     tooltip: document.getElementById('tooltip'),
     models: document.getElementById('models'),
@@ -227,6 +230,20 @@
     const days = windowDays(id);
     if (!days.length) return fmtDay(state.data.today);
     return fmtRange(days[0].date, days[days.length - 1].date);
+  }
+
+  function periodRange(period) {
+    if (!state.data) return { start: null, end: null };
+    const today = parseIso(state.data.today);
+    const todayIso = isoOf(today);
+    if (period === '7') return { start: isoOf(addDays(today, -6)), end: todayIso };
+    if (period === '30') return { start: isoOf(addDays(today, -29)), end: todayIso };
+    const days = state.viewDays;
+    const firstActive = days.find((d) => num(d.total) > 0);
+    const firstAny = days.find((d) => d && d.date);
+    let start = firstActive ? firstActive.date : firstAny ? firstAny.date : todayIso;
+    if (start > todayIso) start = todayIso;
+    return { start, end: todayIso };
   }
 
   function aggregate(days) {
@@ -491,21 +508,76 @@
     els.metrics.innerHTML = WINDOWS.map(metricCard).join('');
   }
 
-  function chartPointsFor() {
-    const data = state.data;
-    if (!data) return [];
-    const today = parseIso(data.today);
-    let start;
-    if (state.chartRange === '30') start = addDays(today, -29);
-    else if (state.chartRange === '90') start = addDays(today, -89);
-    else {
-      const firstActive = state.viewDays.find((d) => num(d.total) > 0);
-      start = firstActive ? parseIso(firstActive.date) : today;
-      if (start > today) start = today;
+  function hasHourlyProvider(provider) {
+    if (!state.data) return false;
+    const rhythm = state.data.rhythm || {};
+    const hourly = state.data.hourly || {};
+    if (provider === 'all') {
+      if (Object.keys(rhythm).length > 0) return true;
+      return Object.keys(hourly).some((day) => Object.keys(hourly[day] || {}).length > 0);
     }
+    if (rhythm[provider]) return true;
+    return Object.keys(hourly).some((day) => Boolean(hourly[day] && hourly[day][provider]));
+  }
+
+  function chartModeFor(winId) {
+    if (winId === 'today') return hasHourlyProvider(state.selectedProvider) ? 'hour' : 'day';
+    if (winId === 'week') return hasHourlyProvider(state.selectedProvider) ? 'bucket' : 'day';
+    return 'day';
+  }
+
+  function hourlyPoint(iso, startHour, hours, kind) {
+    const day = (state.data && state.data.hourly && state.data.hourly[iso]) || {};
+    const names = state.selectedProvider === 'all' ? Object.keys(day) : [state.selectedProvider];
+    let input = 0;
+    let output = 0;
+    let cacheRead = 0;
+    let cacheWrite = 0;
+    let requests = 0;
+    const providers = new Map();
+    for (const name of names) {
+      const entry = day[name];
+      if (!entry) continue;
+      let pInput = 0;
+      let pOutput = 0;
+      let pCacheRead = 0;
+      let pCacheWrite = 0;
+      for (let h = startHour; h < startHour + hours; h++) {
+        pInput += num(entry.input && entry.input[h]);
+        pOutput += num(entry.output && entry.output[h]);
+        pCacheRead += num(entry.cacheRead && entry.cacheRead[h]);
+        pCacheWrite += num(entry.cacheWrite && entry.cacheWrite[h]);
+        requests += num(entry.requests && entry.requests[h]);
+      }
+      input += pInput;
+      output += pOutput;
+      cacheRead += pCacheRead;
+      cacheWrite += pCacheWrite;
+      const total = pInput + pOutput + pCacheRead + pCacheWrite;
+      if (total > 0) providers.set(name, total);
+    }
+    const total = input + output + cacheRead + cacheWrite;
+    return {
+      kind,
+      date: iso,
+      hourStart: startHour,
+      hourEnd: startHour + hours,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      total,
+      fresh: input + output,
+      cost: null,
+      requests,
+      providers: [...providers.entries()].map(([name, value]) => ({ name, total: value })),
+    };
+  }
+
+  function dailyChartPoints(start, end) {
     const map = new Map(state.viewDays.map((d) => [d.date, d]));
     const points = [];
-    for (let d = start; d <= today; d = addDays(d, 1)) {
+    for (let d = start; d <= end; d = addDays(d, 1)) {
       const iso = isoOf(d);
       const row = map.get(iso);
       const input = row ? num(row.input) : 0;
@@ -513,6 +585,7 @@
       const cacheRead = row ? num(row.cacheRead) : 0;
       const cacheWrite = row ? num(row.cacheWrite) : 0;
       points.push({
+        kind: 'day',
         date: iso,
         input,
         output,
@@ -521,10 +594,40 @@
         total: input + output + cacheRead + cacheWrite,
         fresh: input + output,
         cost: row ? num(row.cost) : 0,
+        requests: null,
         providers: row ? row.providers || [] : [],
       });
     }
     return points;
+  }
+
+  function chartPointsFor() {
+    const data = state.data;
+    if (!data) return [];
+    const today = parseIso(data.today);
+    const todayIso = isoOf(today);
+    const win = state.selectedWindow;
+    const mode = chartModeFor(win);
+    if (mode === 'hour') {
+      const points = [];
+      for (let h = 0; h < 24; h++) points.push(hourlyPoint(todayIso, h, 1, 'hour'));
+      return points;
+    }
+    if (mode === 'bucket') {
+      const points = [];
+      for (let i = 6; i >= 0; i--) {
+        const iso = isoOf(addDays(today, -i));
+        for (let slot = 0; slot < 6; slot++) points.push(hourlyPoint(iso, slot * 4, 4, 'bucket'));
+      }
+      return points;
+    }
+    if (win === 'today') return dailyChartPoints(today, today);
+    if (win === 'week') return dailyChartPoints(addDays(today, -6), today);
+    if (win === 'month') return dailyChartPoints(addDays(today, -29), today);
+    const firstActive = state.viewDays.find((d) => num(d.total) > 0);
+    let start = firstActive ? parseIso(firstActive.date) : today;
+    if (start > today) start = today;
+    return dailyChartPoints(start, today);
   }
 
   function niceCeil(value) {
@@ -554,9 +657,25 @@
     });
   }
 
-  function tooltipHtml(p) {
+  function pointTitle(p) {
     const d = parseIso(p.date);
-    const title = `${MONTHS_LONG[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+    if (p.kind === 'hour' || p.kind === 'bucket') {
+      const hh = (value) => String(value).padStart(2, '0');
+      return `${MONTHS_LONG[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}, ${hh(p.hourStart)}:00–${hh(p.hourEnd)}:00`;
+    }
+    return `${MONTHS_LONG[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
+  function pointPeakLabel(p) {
+    if (p.kind === 'hour' || p.kind === 'bucket') {
+      const hh = (value) => String(value).padStart(2, '0');
+      return `${fmtShortIso(p.date)} ${hh(p.hourStart)}:00–${hh(p.hourEnd)}:00`;
+    }
+    return fmtDay(p.date);
+  }
+
+  function tooltipHtml(p) {
+    const title = pointTitle(p);
     const rows = [];
     const add = (cls, label, value) => {
       if (value > 0) {
@@ -576,9 +695,15 @@
           .map((a) => `<div class="tt-row"><span class="tt-label">${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
           .join('')
       : '';
+    const requestsRow = p.requests !== null && p.requests !== undefined
+      ? `<div class="tt-row tt-muted"><span class="tt-label">requests</span><span class="tt-val">${fmtFull(p.requests)}</span></div>`
+      : '';
+    const totalLine = p.cost === null
+      ? `<strong>${fmtFull(p.total)}</strong> tokens`
+      : `<strong>${fmtFull(p.total)}</strong> tokens · ≈ ${fmtCost(p.cost)}`;
     return `<div class="tt-date">${title}</div>
-      <div class="tt-total"><strong>${fmtFull(p.total)}</strong> tokens · ≈ ${fmtCost(p.cost)}</div>
-      ${rows.join('')}${cache}${providers ? `<div class="tt-agents">${providers}</div>` : ''}`;
+      <div class="tt-total">${totalLine}</div>
+      ${rows.join('')}${requestsRow}${cache}${providers ? `<div class="tt-agents">${providers}</div>` : ''}`;
   }
 
   function positionTooltip(ev) {
@@ -597,17 +722,29 @@
 
   function renderChart() {
     if (!state.data) return;
+    const win = state.selectedWindow;
+    const mode = chartModeFor(win);
     chartPoints = chartPointsFor();
     const points = chartPoints;
-    const rangeText = `${RANGE_TITLE[state.chartRange]} · ${points.length ? fmtRange(points[0].date, points[points.length - 1].date) : fmtDay(state.data.today)}`;
+    const showAverage = mode === 'day' && (win === 'month' || win === 'all');
+    els.avgLegend.hidden = !showAverage;
+    els.chartTitle.textContent = mode === 'hour' ? 'Tokens by hour' : mode === 'bucket' ? 'Tokens by 4 hours' : 'Tokens by day';
+    const rangeText = `${WINDOW_TITLE[win]} · ${rangeLabel(win)}`;
+    const granularity = mode === 'hour' ? 'hourly' : mode === 'bucket' ? '4-hour buckets' : 'daily';
+    const opencodeNote = (mode === 'hour' || mode === 'bucket') && state.selectedProvider === 'all'
+      ? ' · OpenCode hourly'
+      : '';
+    const fallbackNote = mode === 'day' && (win === 'today' || win === 'week') && !hasHourlyProvider(state.selectedProvider)
+      ? ' · no hourly timestamps'
+      : '';
     if (!points.length || points.every((p) => p.fresh <= 0)) {
+      els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · input + output`;
       els.chart.innerHTML = '<div class="chart-placeholder">no input or output tokens</div>';
-      els.chartSub.textContent = `${rangeText} · input + output`;
       els.chartFoot.textContent = '';
       return;
     }
 
-    els.chartSub.textContent = `${rangeText} · input + output`;
+    els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · input + output`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
     const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
@@ -619,7 +756,8 @@
     const n = points.length;
     const stepX = plotW / n;
     const gap = Math.max(1, Math.min(6, stepX * 0.18));
-    const bw = Math.max(1, stepX - gap);
+    let bw = Math.max(1, stepX - gap);
+    if (mode !== 'day' || n <= 7) bw = Math.min(bw, 64);
 
     const grid = [];
     for (let i = 0; i <= 4; i++) {
@@ -636,7 +774,7 @@
     ];
     for (let i = 0; i < n; i++) {
       const p = points[i];
-      const x = M.l + i * stepX + gap / 2;
+      const x = M.l + i * stepX + (stepX - bw) / 2;
       let acc = 0;
       const segs = [];
       for (const [key, cls] of stack) {
@@ -652,30 +790,68 @@
       bars.push(`<g class="bar-group" data-index="${i}">${segs.join('')}${hit}</g>`);
     }
 
-    const averages = rollingAverages(points);
-    const linePoints = n >= 2
-      ? averages
-          .map((avg, i) => `${(M.l + (i + 0.5) * stepX).toFixed(2)},${(M.t + plotH - (avg / maxVal) * plotH).toFixed(2)}`)
-          .join(' ')
-      : '';
-    const trendLine = linePoints ? `<polyline class="trend-line" points="${linePoints}"/>` : '';
+    let trendLine = '';
+    if (showAverage && n >= 2) {
+      const averages = rollingAverages(points);
+      const linePoints = averages
+        .map((avg, i) => `${(M.l + (i + 0.5) * stepX).toFixed(2)},${(M.t + plotH - (avg / maxVal) * plotH).toFixed(2)}`)
+        .join(' ');
+      trendLine = `<polyline class="trend-line" points="${linePoints}"/>`;
+    }
 
     const labels = [];
-    const labelIdx = new Set();
-    if (n <= 7) {
-      for (let i = 0; i < n; i++) labelIdx.add(i);
+    if (mode === 'hour') {
+      const hours = W < 460 ? [0, 6, 12, 18] : [0, 4, 8, 12, 16, 20];
+      for (const h of hours) {
+        const i = points.findIndex((p) => p.hourStart === h);
+        if (i < 0) continue;
+        const lx = M.l + (i + 0.5) * stepX;
+        labels.push(`<text x="${lx.toFixed(2)}" y="${H - 10}" text-anchor="middle">${String(h).padStart(2, '0')}:00</text>`);
+      }
+    } else if (mode === 'bucket') {
+      const dates = [];
+      for (const p of points) {
+        if (!dates.includes(p.date)) dates.push(p.date);
+      }
+      const maxLabels = W < 520 ? 4 : 7;
+      const picks = new Set();
+      if (dates.length <= maxLabels) {
+        dates.forEach((_, i) => picks.add(i));
+      } else {
+        for (let k = 0; k < maxLabels; k++) picks.add(Math.round((k * (dates.length - 1)) / (maxLabels - 1)));
+      }
+      for (const di of [...picks].sort((a, b) => a - b)) {
+        const date = dates[di];
+        let first = -1;
+        let count = 0;
+        for (let i = 0; i < n; i++) {
+          if (points[i].date === date) {
+            if (first < 0) first = i;
+            count++;
+          }
+        }
+        if (first < 0) continue;
+        const lx = M.l + (first + count / 2) * stepX;
+        labels.push(`<text x="${lx.toFixed(2)}" y="${H - 10}" text-anchor="middle">${fmtShortIso(date)}</text>`);
+      }
     } else {
-      const maxLabels = W < 460 ? 5 : 7;
-      for (let k = 0; k < maxLabels; k++) labelIdx.add(Math.round((k * (n - 1)) / (maxLabels - 1)));
-    }
-    for (const i of [...labelIdx].sort((a, b) => a - b)) {
-      const anchor = n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle';
-      const lx = anchor === 'start' ? M.l : anchor === 'end' ? M.l + plotW : M.l + (i + 0.5) * stepX;
-      labels.push(`<text x="${lx.toFixed(2)}" y="${H - 10}" text-anchor="${anchor}">${fmtShortIso(points[i].date)}</text>`);
+      const labelIdx = new Set();
+      if (n <= 7) {
+        for (let i = 0; i < n; i++) labelIdx.add(i);
+      } else {
+        const maxLabels = W < 460 ? 5 : 7;
+        for (let k = 0; k < maxLabels; k++) labelIdx.add(Math.round((k * (n - 1)) / (maxLabels - 1)));
+      }
+      for (const i of [...labelIdx].sort((a, b) => a - b)) {
+        const anchor = n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle';
+        const lx = anchor === 'start' ? M.l : anchor === 'end' ? M.l + plotW : M.l + (i + 0.5) * stepX;
+        labels.push(`<text x="${lx.toFixed(2)}" y="${H - 10}" text-anchor="${anchor}">${fmtShortIso(points[i].date)}</text>`);
+      }
     }
 
     const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
-    const aria = `Daily input and output token bars, range: ${RANGE_TITLE[state.chartRange]}. Peak ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} tokens.`;
+    const modeName = mode === 'hour' ? 'Hourly' : mode === 'bucket' ? '4-hour' : 'Daily';
+    const aria = `${modeName} input and output token bars, range: ${WINDOW_TITLE[win]} ${rangeLabel(win)}. Peak ${pointPeakLabel(peak)}: ${fmtFull(peak.fresh)} tokens.`;
 
     const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
@@ -710,7 +886,8 @@
     });
 
     const active = points.filter((p) => p.fresh > 0);
-    els.chartFoot.innerHTML = `<span>peak: ${fmtDay(peak.date)} · ${fmtTokens(peak.fresh)}</span><span>${active.length} of ${points.length} days with tokens</span>`;
+    const unit = mode === 'hour' ? 'hours' : mode === 'bucket' ? '4-hour slots' : 'days';
+    els.chartFoot.innerHTML = `<span>peak: ${esc(pointPeakLabel(peak))} · ${fmtTokens(peak.fresh)}</span><span>${active.length} of ${points.length} ${unit} with tokens</span>`;
   }
 
   function renderAgents(agg) {
@@ -783,23 +960,33 @@
 
   function renderHeatmap() {
     if (!state.data) return;
-    const today = parseIso(state.data.today);
-    const todayIso = isoOf(today);
-    const mondayOffset = (today.getDay() + 6) % 7;
-    const start = addDays(today, -(23 * 7 + mondayOffset));
+    const period = state.heatPeriod;
+    const range = periodRange(period);
+    const startDate = parseIso(range.start);
+    const endDate = parseIso(range.end);
+    const todayIso = state.data.today;
+    const mondayOffset = (startDate.getDay() + 6) % 7;
+    const gridStart = addDays(startDate, -mondayOffset);
+    const sundayOffset = (7 - ((endDate.getDay() + 6) % 7) - 1) % 7;
+    const gridEnd = addDays(endDate, sundayOffset);
+    let totalDays = 0;
+    for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) totalDays++;
+    const weeks = Math.max(1, Math.ceil(totalDays / 7));
     const map = new Map(state.viewDays.map((d) => [d.date, d]));
     const cells = [];
     let maxFresh = 0;
-    for (let i = 0; i < 168; i++) {
-      const d = addDays(start, i);
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = addDays(gridStart, i);
       const iso = isoOf(d);
-      const row = map.get(iso);
+      const inRange = iso >= range.start && iso <= range.end;
+      const row = inRange ? map.get(iso) : null;
       const fresh = row ? freshTotal(row) : 0;
       const future = iso > todayIso;
-      if (!future && fresh > maxFresh) maxFresh = fresh;
+      if (inRange && !future && fresh > maxFresh) maxFresh = fresh;
       cells.push({
         iso,
         fresh,
+        inRange,
         future,
         cache: row ? num(row.cacheRead) + num(row.cacheWrite) : 0,
         total: row ? num(row.total) : 0,
@@ -807,10 +994,10 @@
       });
     }
     const scope = state.selectedProvider === 'all' ? 'all providers' : state.selectedProvider;
-    els.heatSub.textContent = `${scope} · last 24 weeks · input + output`;
+    els.heatSub.textContent = `${scope} · ${PERIOD_TITLE[period]} · ${fmtRange(range.start, range.end)} · input + output`;
     const html = cells
       .map((cell) => {
-        if (cell.future) return '<span class="heat-cell is-future"></span>';
+        if (!cell.inRange) return '<span class="heat-cell is-outside"></span>';
         const lvl = cell.fresh <= 0 || maxFresh <= 0
           ? 0
           : Math.max(1, Math.min(4, Math.ceil(4 * Math.sqrt(cell.fresh / maxFresh))));
@@ -818,45 +1005,78 @@
         return `<span class="heat-cell lvl-${lvl}" data-tip="${esc(tip)}"></span>`;
       })
       .join('');
-    const aria = `Activity heatmap, last 24 weeks, ${fmtRange(isoOf(start), todayIso)}, input and output tokens`;
+    els.heatmap.style.setProperty('--heat-weeks', String(weeks));
+    const aria = `Activity heatmap, ${PERIOD_TITLE[period]}, ${fmtRange(range.start, range.end)}, input and output tokens`;
     els.heatmap.setAttribute('aria-label', aria);
     els.heatmap.innerHTML = html;
   }
 
-  function rhythmDataForSelected() {
+  function rhythmDataForSelected(period) {
     const rhythm = state.data.rhythm || {};
-    const names = state.selectedProvider === 'all' ? Object.keys(rhythm) : [state.selectedProvider];
+    const hourly = state.data.hourly || {};
+    const known = new Set(Object.keys(rhythm));
+    for (const day of Object.keys(hourly)) {
+      for (const name of Object.keys(hourly[day] || {})) known.add(name);
+    }
+    if (!known.size) return null;
+    if (state.selectedProvider !== 'all' && !known.has(state.selectedProvider)) return null;
+
     const tokens = new Array(168).fill(0);
     const requests = new Array(168).fill(0);
-    let found = false;
-    for (const name of names) {
-      const entry = rhythm[name];
-      if (!entry || !Array.isArray(entry.tokens)) continue;
-      found = true;
-      const reqs = Array.isArray(entry.requests) ? entry.requests : [];
-      for (let i = 0; i < 168; i++) {
-        tokens[i] += num(entry.tokens[i]);
-        requests[i] += num(reqs[i]);
+    if (period === 'all') {
+      const names = state.selectedProvider === 'all' ? Object.keys(rhythm) : [state.selectedProvider];
+      for (const name of names) {
+        const entry = rhythm[name];
+        if (!entry || !Array.isArray(entry.tokens)) continue;
+        const reqs = Array.isArray(entry.requests) ? entry.requests : [];
+        for (let i = 0; i < 168; i++) {
+          tokens[i] += num(entry.tokens[i]);
+          requests[i] += num(reqs[i]);
+        }
+      }
+      return { tokens, requests };
+    }
+
+    const range = periodRange(period);
+    const end = parseIso(range.end);
+    for (let d = parseIso(range.start); d <= end; d = addDays(d, 1)) {
+      const iso = isoOf(d);
+      const dayEntry = hourly[iso];
+      if (!dayEntry) continue;
+      const names = state.selectedProvider === 'all' ? Object.keys(dayEntry) : [state.selectedProvider];
+      const weekday = (d.getDay() + 6) % 7;
+      for (const name of names) {
+        const entry = dayEntry[name];
+        if (!entry) continue;
+        for (let h = 0; h < 24; h++) {
+          const idx = weekday * 24 + h;
+          tokens[idx] += num(entry.input && entry.input[h]) + num(entry.output && entry.output[h]);
+          requests[idx] += num(entry.requests && entry.requests[h]);
+        }
       }
     }
-    return found ? { tokens, requests } : null;
+    return { tokens, requests };
   }
 
   function renderRhythm() {
     if (!state.data) return;
+    const period = state.rhythmPeriod;
+    const range = periodRange(period);
     const scope = state.selectedProvider === 'all' ? 'all providers' : state.selectedProvider;
-    els.rhythmSub.textContent = `OpenCode · ${scope} · all history · input + output`;
-    const data = rhythmDataForSelected();
+    const periodText = `${PERIOD_TITLE[period]} · ${fmtRange(range.start, range.end)}`;
+    const data = rhythmDataForSelected(period);
     if (!data) {
-      els.rhythmSub.textContent = `${scope} · no hourly timestamps`;
+      els.rhythmSub.textContent = `${scope} · ${periodText} · no hourly timestamps`;
       els.rhythm.innerHTML = '<div class="panel-empty">Rhythm uses OpenCode timestamps only</div>';
       return;
     }
+    els.rhythmSub.textContent = `OpenCode · ${scope} · ${periodText} · input + output`;
     const max = Math.max(0, ...data.tokens);
     const level = (value) => {
       if (value <= 0 || max <= 0) return 0;
       return Math.max(1, Math.min(4, Math.ceil(4 * Math.sqrt(value / max))));
     };
+    const sumNote = period === 'all' ? 'all history' : `sum · ${PERIOD_TITLE[period]}`;
     const hourLabels = `<div class="rhythm-hours" aria-hidden="true"><span></span>${Array.from(
       { length: 24 },
       (_, h) => `<span>${h % 6 === 0 ? String(h).padStart(2, '0') : ''}</span>`,
@@ -866,12 +1086,13 @@
         const idx = di * 24 + h;
         const value = data.tokens[idx];
         const requests = data.requests[idx];
-        const tip = `${day} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${fmtTokens(value)} input + output · ${fmtFull(requests)} requests`;
+        const tip = `${day} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${fmtTokens(value)} input + output · ${fmtFull(requests)} requests · ${sumNote}`;
         return `<span class="rhythm-cell lvl-${level(value)}" data-tip="${esc(tip)}"></span>`;
       }).join('');
       return `<div class="rhythm-row"><span class="rhythm-day">${DAY_SHORT[di]}</span>${cells}</div>`;
     }).join('');
-    els.rhythm.innerHTML = `<div class="rhythm-grid" role="img" aria-label="Input and output tokens by local weekday and hour, ${esc(scope)}, OpenCode history">${hourLabels}${rows}</div>`;
+    const aria = `Input and output tokens by local weekday and hour, ${scope}, ${PERIOD_TITLE[period]}, ${fmtRange(range.start, range.end)}`;
+    els.rhythm.innerHTML = `<div class="rhythm-grid" role="img" aria-label="${esc(aria)}">${hourLabels}${rows}</div>`;
   }
 
   function renderInsights() {
@@ -1170,17 +1391,20 @@
     els.metrics.innerHTML = WINDOWS.map(
       () => `<div class="metric skeleton" aria-hidden="true"><span class="sk sk-sm"></span><span class="sk sk-lg"></span><span class="sk sk-md"></span><span class="sk sk-bar"></span></div>`,
     ).join('');
+    els.chartTitle.textContent = 'Tokens by day';
     els.chart.innerHTML = '<div class="chart-placeholder">loading ccusage…</div>';
-    els.chartSub.textContent = 'daily ccusage totals';
+    els.chartSub.textContent = '30 days · input + output';
     els.chartFoot.textContent = '';
+    els.avgLegend.hidden = true;
     els.agents.innerHTML = '';
     els.models.innerHTML = '<p class="skeleton-text">loading ccusage…</p>';
     els.modelsNote.textContent = '';
     els.modelsSub.textContent = 'choose a period';
+    els.heatmap.style.setProperty('--heat-weeks', '24');
     els.heatmap.innerHTML = Array.from({ length: 168 }, () => '<span class="heat-cell"></span>').join('');
-    els.heatSub.textContent = 'last 24 weeks · input + output';
+    els.heatSub.textContent = 'last 30 days · input + output';
     els.rhythm.innerHTML = '<div class="panel-empty">loading ccusage…</div>';
-    els.rhythmSub.textContent = 'OpenCode · input + output by weekday and hour';
+    els.rhythmSub.textContent = 'OpenCode · last 30 days · input + output';
     els.insights.innerHTML = '';
     els.insightsSub.textContent = 'all time';
   }
@@ -1214,16 +1438,18 @@
         els.status.dataset.state = 'error';
         els.statusText.textContent = 'ccusage failed';
         els.metrics.innerHTML = '';
+        els.chartTitle.textContent = 'Tokens by day';
         els.chart.innerHTML = '<div class="chart-placeholder">ccusage failed</div>';
-        els.chartSub.textContent = 'daily ccusage totals';
+        els.chartSub.textContent = '30 days · input + output';
         els.chartFoot.textContent = '';
+        els.avgLegend.hidden = true;
         els.agents.innerHTML = '';
         els.models.innerHTML = '<p class="model-empty">No data. Check the ccusage-dashboard service and press retry.</p>';
         els.modelsNote.textContent = '';
         els.heatmap.innerHTML = '';
-        els.heatSub.textContent = 'last 24 weeks · input + output';
+        els.heatSub.textContent = 'last 30 days · input + output';
         els.rhythm.innerHTML = '<div class="panel-empty">ccusage failed</div>';
-        els.rhythmSub.textContent = 'OpenCode · input + output by weekday and hour';
+        els.rhythmSub.textContent = 'OpenCode · last 30 days · input + output';
         els.insights.innerHTML = '';
         els.insightsSub.textContent = 'all time';
         showBanner(`Failed to get ccusage data: ${message}`, true);
@@ -1261,6 +1487,7 @@
     if (!WINDOWS.some((w) => w.id === id) || state.selectedWindow === id) return;
     state.selectedWindow = id;
     renderMetrics();
+    renderChart();
     renderModels();
   });
   els.providerButton.addEventListener('click', () => {
@@ -1327,17 +1554,38 @@
   els.dialog.addEventListener('close', () => {
     document.documentElement.classList.remove('dialog-open');
   });
-  document.querySelectorAll('.segmented button[data-range]').forEach((btn) => {
+  function syncPeriodButtons(selector, active) {
+    document.querySelectorAll(selector).forEach((btn) => {
+      const value = btn.dataset.heatPeriod || btn.dataset.rhythmPeriod;
+      const isOn = value === active;
+      btn.classList.toggle('is-active', isOn);
+      btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-heat-period]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const range = btn.dataset.range;
-      if (!range || state.chartRange === range) return;
-      state.chartRange = range;
-      document.querySelectorAll('.segmented button[data-range]').forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      if (state.data) renderChart();
+      const period = btn.dataset.heatPeriod;
+      if (!period || state.heatPeriod === period) return;
+      state.heatPeriod = period;
+      syncPeriodButtons('[data-heat-period]', period);
+      if (state.data) {
+        hideHeatTip();
+        renderHeatmap();
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-rhythm-period]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const period = btn.dataset.rhythmPeriod;
+      if (!period || state.rhythmPeriod === period) return;
+      state.rhythmPeriod = period;
+      syncPeriodButtons('[data-rhythm-period]', period);
+      if (state.data) {
+        hideHeatTip();
+        renderRhythm();
+      }
     });
   });
 

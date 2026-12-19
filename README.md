@@ -60,7 +60,7 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   input / output split bar and a trend against the previous period on the same
   line as the cost (Today vs yesterday, 7 days vs last week, 30 days vs the
   prior 30 days; All time shows average tokens per active day). Click a card
-  to choose the period used by the model panel.
+  to choose the period used by the chart and model panel.
 - **Provider filter**: `All providers`, individual OpenCode providers such as
   `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`, `openrouter`,
   `google`, plus `pi`. ccusage itself only exposes per-agent usage
@@ -70,9 +70,12 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   filter falls back to the agent-level split (`opencode`, `pi`).
 - **A chart that shows input + output**: cache reads (often ~99% of volume)
   and cache writes are excluded from bar heights, so bars stack only input and
-  output with a 7-day rolling average line. The hover tooltip still shows
-  cache read, cache write, total tokens and cost. Ranges: 30 days / 90 days /
-  all time.
+  output. The chart follows the selected top card: Today is 24 hourly bars,
+  7 days is 42 four-hour buckets, 30 days and all time are daily bars with a
+  7-day rolling average line. The hover tooltip still shows cache read, cache
+  write, total tokens, requests (hourly) and cost (daily). Hourly buckets come
+  from OpenCode timestamps; a provider without hourly data (such as `pi`)
+  falls back to daily bars and says so in the subtitle.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
   input / output split, and a 30-day input+output sparkline. Totals still
   count cache normally.
@@ -80,12 +83,15 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   to the big number.
 - **Provider dropdown**: a custom keyboard-accessible menu rather than a
   native select; options follow the provider filter above.
-- **Activity heatmap**: 24-week GitHub-style calendar of input + output,
-  following the selected provider; hover shows input+output, cache, total and
-  cost.
+- **Activity heatmap**: GitHub-style calendar of input + output following the
+  selected provider, with its own `7d` / `30d` / `all` buttons and the active
+  period + date range in the header. 7 and 30 days show only that window; all
+  time covers full history. Hover shows input+output, cache, total and cost.
 - **Rhythm**: weekday × local-hour heatmap built from OpenCode message
-  timestamps (input+output and requests per cell), also filtered by provider.
-  `pi` has no hourly timestamps in this view, so it shows a note there while
+  timestamps (input+output and requests per cell), also filtered by provider,
+  with its own `7d` / `30d` / `all` buttons and period + date range in the
+  header. 7 and 30 days are sums over those days; all is full history. `pi`
+  has no hourly timestamps in this view, so it shows a note there while
   staying available everywhere else.
 - **Insights**: all-time longest active streak, average input+output and cost
   per active day, peak day, busiest weekday and active days in the last 30,
@@ -142,9 +148,11 @@ accepted.
   the window serves the cached snapshot and does not spawn ccusage again.
 - The server writes no files and keeps no history. The OpenCode lookup is a
   fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`); its result
-  is merged with the ccusage snapshot in memory. ccusage itself maintains a
-  fixed pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB,
-  rewritten in place).
+  is merged with the ccusage snapshot in memory. It returns provider/model
+  day totals, per-day hourly buckets for the last 31 local days (today, 7-day
+  chart and 7d/30d Rhythm) and all-time weekday/hour aggregates; message text
+  is never read. ccusage itself maintains a fixed pricing cache under
+  `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count
   in tokens and are marked "no price" in the model table/dialog; they are
   excluded from the cost total. Top cards show only the estimated cost.

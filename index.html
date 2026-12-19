@@ -56,19 +56,14 @@
       <article class="panel chart-panel">
         <header class="panel-head">
           <div>
-            <h2>Tokens by day</h2>
-            <p class="panel-sub" id="chart-sub">daily ccusage totals</p>
-          </div>
-          <div class="segmented" role="group" aria-label="Chart range">
-            <button type="button" data-range="30" class="is-active" aria-pressed="true">30d</button>
-            <button type="button" data-range="90" aria-pressed="false">90d</button>
-            <button type="button" data-range="all" aria-pressed="false">all</button>
+            <h2 id="chart-title">Tokens by day</h2>
+            <p class="panel-sub" id="chart-sub">30 days · input + output</p>
           </div>
         </header>
         <div class="legend" aria-hidden="true">
           <span class="legend-item"><i class="dot dot-input"></i>Input</span>
           <span class="legend-item"><i class="dot dot-output"></i>Output</span>
-          <span class="legend-item"><i class="line-swatch"></i>7-day average</span>
+          <span class="legend-item" id="avg-legend"><i class="line-swatch"></i>7-day average</span>
         </div>
         <div class="chart-wrap">
           <div id="chart"></div>
@@ -95,7 +90,12 @@
         <header class="panel-head">
           <div>
             <h2>Activity</h2>
-            <p class="panel-sub" id="heat-sub">last 24 weeks · input + output</p>
+            <p class="panel-sub" id="heat-sub">last 30 days · input + output</p>
+          </div>
+          <div class="segmented segmented-sm" role="group" aria-label="Activity period">
+            <button type="button" data-heat-period="7" aria-pressed="false">7d</button>
+            <button type="button" data-heat-period="30" class="is-active" aria-pressed="true">30d</button>
+            <button type="button" data-heat-period="all" aria-pressed="false">all</button>
           </div>
         </header>
         <div class="heat-body">
@@ -115,7 +115,12 @@
         <header class="panel-head">
           <div>
             <h2>Rhythm</h2>
-            <p class="panel-sub" id="rhythm-sub">OpenCode · input + output by weekday and hour</p>
+            <p class="panel-sub" id="rhythm-sub">OpenCode · last 30 days · input + output</p>
+          </div>
+          <div class="segmented segmented-sm" role="group" aria-label="Rhythm period">
+            <button type="button" data-rhythm-period="7" aria-pressed="false">7d</button>
+            <button type="button" data-rhythm-period="30" class="is-active" aria-pressed="true">30d</button>
+            <button type="button" data-rhythm-period="all" aria-pressed="false">all</button>
           </div>
         </header>
         <div class="rhythm-body" id="rhythm"></div>
