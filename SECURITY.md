@@ -36,6 +36,11 @@ reviewed.
   agent split (`opencode`, `pi`).
 - ccusage itself is run as `ccusage --json --all --by-agent` and its JSON is
   validated before use.
+- Local provider detection reads OpenCode's config (`OPENCODE_CONFIG`,
+  `OPENCODE_CONFIG_DIR` or `~/.config/opencode/opencode.json`/`.jsonc`) as
+  read-only JSON/JSONC. Only provider keys and `baseURL` hosts are inspected
+  to spot loopback endpoints; config contents are never returned by the API
+  or logged. `LOCAL_PROVIDERS` overrides the result.
 - **No command injection**: ccusage is launched with `subprocess.run` and a
   fixed argument list, `shell=False`. No request data reaches the command line
   or the SQLite query.
@@ -140,4 +145,8 @@ Checked locally against a running instance:
   includes `opencode-go`, `opencode`, `llama-swap`, `pi` and the other detected
   providers; provider token sums equal the ccusage daily totals. Rhythm uses
   the same rows (weekday/hour buckets only, no message text); activity heatmap
-  and insights are derived from the cached daily snapshot.
+  and insights are derived from the cached daily snapshot. Local providers
+  detected from loopback `baseURL`/`(local)` config entries (or
+  `LOCAL_PROVIDERS`) get cost 0 and "no price" model entries: `llama-swap`
+  local `inkling` no longer inherits LiteLLM's paid `inkling` price, and the
+  all-providers cost total drops by the removed local-only model cost.

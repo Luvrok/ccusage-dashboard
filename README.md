@@ -116,12 +116,22 @@ downloaded by the page; install those fonts locally for the exact look.
 | `--ccusage` | `CCUSAGE_BIN` | `ccusage` | path to the ccusage binary |
 | `--ttl-seconds` | `CACHE_TTL_SECONDS` | `60` | how long a snapshot stays in memory |
 | `--allowed-hosts` | `ALLOWED_HOSTS` | loopback names + bind host | extra comma-separated `Host` names |
+| `--local-providers` | `LOCAL_PROVIDERS` | auto from OpenCode config | extra provider IDs treated as local/free |
 
 Provider attribution reads OpenCode's database read-only from
 `${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db` (falling back to
 `opencode-stable.db`). `OPENCODE_DB` can point to a specific database file.
 The same `OPENCODE_DATA_DIR` variable is also used by ccusage; `pi` usage comes
 from ccusage directly.
+
+Local providers are detected from OpenCode's config (`OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_DIR`, or `~/.config/opencode/opencode.json`/`.jsonc`): a
+provider whose `baseURL` is loopback (`localhost`, `127.*`, `::1`, `*.local`)
+or whose name contains `(local)`. Their models are marked "no price" and cost 0
+even when the model name matches a priced model in LiteLLM; a model served
+only locally is removed from the day cost estimate. `--local-providers` /
+`LOCAL_PROVIDERS` adds or overrides provider IDs for setups where the config
+is not readable (for example in Docker).
 
 Endpoints: `GET /`, `GET /api/usage`, `GET /healthz`. Only `GET` and `HEAD` are
 accepted.

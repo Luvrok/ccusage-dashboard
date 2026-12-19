@@ -142,6 +142,134 @@ def compact_day(row):
     }
 
 
+def parse_jsonc(text):
+    """Parse JSON with optional //, /* */ comments and trailing commas."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    out = []
+    i = 0
+    n = len(text)
+    in_string = False
+    escaped = False
+    while i < n:
+        char = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_string:
+            out.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            i += 1
+        elif char == '"':
+            in_string = True
+            out.append(char)
+            i += 1
+        elif char == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] not in "\r\n":
+                i += 1
+        elif char == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(char)
+            i += 1
+    cleaned = re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+    return json.loads(cleaned)
+
+
+def opencode_config_paths():
+    env_path = os.environ.get("OPENCODE_CONFIG")
+    if env_path:
+        return [Path(env_path)]
+    if os.environ.get("OPENCODE_CONFIG_DIR"):
+        dirs = [Path(os.environ["OPENCODE_CONFIG_DIR"])]
+    else:
+        xdg = os.environ.get("XDG_CONFIG_HOME")
+        dirs = [(Path(xdg) if xdg else Path.home() / ".config") / "opencode"]
+    return [
+        directory / name
+        for directory in dirs
+        for name in ("opencode.json", "opencode.jsonc", "config.json")
+    ]
+
+
+def is_local_base_url(value):
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        host = (urlsplit(value.strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}:
+        return True
+    return host.startswith("127.") or host.endswith(".local")
+
+
+def detect_local_providers(extra=None):
+    """Provider IDs that are served locally (loopback endpoints or "(local)").
+
+    Local providers have no real API cost, even if a model name happens to
+    match a priced model in LiteLLM. IDs can be forced with --local-providers
+    / LOCAL_PROVIDERS in addition to OpenCode's config.
+    """
+    names = set()
+    if extra is None:
+        raw = os.environ.get("LOCAL_PROVIDERS", "")
+    elif isinstance(extra, (list, tuple, set)):
+        raw = ",".join(str(item) for item in extra)
+    else:
+        raw = str(extra)
+    for item in re.split(r"[,\s]+", raw):
+        if item.strip():
+            names.add(clean_label(item.strip(), limit=100))
+
+    for path in opencode_config_paths():
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+            data = parse_jsonc(text)
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        providers = data.get("providers") or data.get("provider") or {}
+        if not isinstance(providers, dict):
+            continue
+        for provider_id, entry in providers.items():
+            if not isinstance(entry, dict):
+                continue
+            url = None
+            for key in ("settings", "options"):
+                container = entry.get(key)
+                if isinstance(container, dict):
+                    url = (
+                        container.get("baseURL")
+                        or container.get("baseUrl")
+                        or container.get("base_url")
+                        or url
+                    )
+            if not url:
+                url = entry.get("baseURL") or entry.get("baseUrl") or entry.get("base_url")
+            name = entry.get("name")
+            is_local = is_local_base_url(url) or (
+                isinstance(name, str) and "(local)" in name.lower()
+            )
+            if is_local:
+                names.add(clean_label(provider_id, limit=100))
+    return names
+
+
 def provider_label(provider_id):
     name = clean_label(provider_id or "unknown", limit=100)
     # older OpenCode builds stored a generated UUID as providerID; keep the
@@ -279,20 +407,26 @@ def provider_from_agent(agent):
     }
 
 
-def attribute_opencode(agent, db_day):
+def attribute_opencode(agent, db_day, local_providers=None):
     """Split one ccusage OpenCode day across OpenCode providers.
 
     ccusage does not expose providerID, so the per-provider shares come from
     OpenCode's own database and are scaled to the ccusage model/category
     totals for the same local day. That keeps provider-filtered sums equal to
     the ccusage totals while preserving the provider distribution.
+
+    Local providers (loopback endpoints) never get a cost: their model share is
+    marked unpriced, and if a model is served only locally its ccusage cost is
+    removed from the day totals. Returns (slices, removed_costs_by_model).
     """
     models = agent.get("models") or []
     if not models or not db_day:
         return None
+    local_providers = set(local_providers or ())
 
     slices = {}
     reasoning_weights = {}
+    removed_costs = {}
     mapped_any = False
 
     def slice_for(name):
@@ -354,24 +488,44 @@ def attribute_opencode(agent, db_day):
             weights = {provider: values[key] for provider, values in active.items()}
             allocated[key] = allocate_int(as_int(model[key]), weights)
 
-        weights = {
-            provider: sum(
-                max(0, values[key])
-                for key in ("input", "output", "cacheRead", "cacheWrite")
-            )
+        paid_active = {
+            provider: values
             for provider, values in active.items()
+            if provider not in local_providers
         }
-        weight_sum = sum(weights.values())
         costs = {provider: 0.0 for provider in active}
-        if weight_sum > 0 and model["cost"]:
-            for provider in active:
-                costs[provider] = model["cost"] * weights[provider] / weight_sum
+        if model["cost"]:
+            if paid_active:
+                weights = {
+                    provider: sum(
+                        max(0, values[key])
+                        for key in (
+                            "input",
+                            "output",
+                            "cacheRead",
+                            "cacheWrite",
+                            "reasoning",
+                        )
+                    )
+                    for provider, values in paid_active.items()
+                }
+                weight_sum = sum(weights.values())
+                if weight_sum <= 0:
+                    weights = {provider: 1.0 for provider in paid_active}
+                    weight_sum = float(len(paid_active))
+                for provider in paid_active:
+                    costs[provider] = model["cost"] * weights[provider] / weight_sum
+            else:
+                removed_costs[model_name] = removed_costs.get(model_name, 0.0) + model[
+                    "cost"
+                ]
 
         for provider in active:
             allocated_tokens = {
                 key: allocated[key].get(provider, 0)
                 for key in ("input", "output", "cacheRead", "cacheWrite")
             }
+            is_local = provider in local_providers
             if not any(allocated_tokens.values()) and not costs[provider]:
                 continue
             target = slice_for(provider)
@@ -382,7 +536,7 @@ def attribute_opencode(agent, db_day):
                 "cacheRead": allocated_tokens["cacheRead"],
                 "cacheWrite": allocated_tokens["cacheWrite"],
                 "cost": costs[provider],
-                "missingPricing": model["missingPricing"],
+                "missingPricing": True if is_local else model["missingPricing"],
             }
             target["models"].append(entry)
             for key in ("input", "output", "cacheRead", "cacheWrite"):
@@ -407,17 +561,30 @@ def attribute_opencode(agent, db_day):
         for name, value in allocation.items():
             slices[name]["total"] += value
 
-    return list(slices.values())
+    return list(slices.values()), removed_costs
 
 
-def build_providers_for_day(day, db_day):
+def build_providers_for_day(day, db_day, local_providers=None):
     agents = day.get("agents") or []
     providers = []
     opencode_agent = next((a for a in agents if a["name"] == "opencode"), None)
     if opencode_agent is not None:
-        attributed = attribute_opencode(opencode_agent, db_day)
+        attributed = attribute_opencode(opencode_agent, db_day, local_providers)
         if attributed:
-            providers.extend(attributed)
+            attributed_slices, removed_costs = attributed
+            providers.extend(attributed_slices)
+            if removed_costs:
+                models_by_name = {
+                    item["name"]: item for item in day.get("models") or []
+                }
+                removed_sum = 0.0
+                for name, amount in removed_costs.items():
+                    entry = models_by_name.get(name)
+                    if entry is not None:
+                        entry["cost"] = max(0.0, as_float(entry.get("cost")) - amount)
+                        entry["missingPricing"] = True
+                    removed_sum += amount
+                day["cost"] = max(0.0, as_float(day.get("cost")) - removed_sum)
         else:
             providers.append(provider_from_agent(opencode_agent))
     for agent in agents:
@@ -427,7 +594,8 @@ def build_providers_for_day(day, db_day):
     return providers
 
 
-def build_snapshot(raw, today):
+def build_snapshot(raw, today, extra_local_providers=None):
+    local_providers = detect_local_providers(extra_local_providers)
     db_data = load_opencode_provider_usage() or {}
     db_usage = db_data.get("days") or {}
     rhythm = db_data.get("rhythm") or {}
@@ -440,7 +608,9 @@ def build_snapshot(raw, today):
             continue
         day = compact_day(row)
         day["date"] = period
-        day["providers"] = build_providers_for_day(day, db_usage.get(period))
+        day["providers"] = build_providers_for_day(
+            day, db_usage.get(period), local_providers
+        )
         day.pop("agents", None)
         days.append(day)
     days.sort(key=lambda d: d["date"])
@@ -457,9 +627,10 @@ def build_snapshot(raw, today):
 
 
 class UsageCache:
-    def __init__(self, ccusage, ttl):
+    def __init__(self, ccusage, ttl, local_providers=""):
         self._ccusage = ccusage
         self._ttl = float(ttl)
+        self._local_providers = local_providers
         self._lock = threading.Lock()
         self._snapshot = None
         self._fetched_mono = None
@@ -524,7 +695,9 @@ class UsageCache:
             error = None
             try:
                 raw = self._run()
-                snapshot = build_snapshot(raw, dt.date.today().isoformat())
+                snapshot = build_snapshot(
+                    raw, dt.date.today().isoformat(), self._local_providers
+                )
                 self._snapshot = snapshot
                 self._fetched_mono = time.monotonic()
                 self._fetched_wall = time.time()
@@ -660,6 +833,11 @@ def main():
         default=env_default("ALLOWED_HOSTS", ""),
         help="comma-separated extra Host header names (localhost, 127.0.0.1, ::1 are always allowed)",
     )
+    parser.add_argument(
+        "--local-providers",
+        default=env_default("LOCAL_PROVIDERS", ""),
+        help="comma-separated provider IDs treated as local/free, in addition to OpenCode config loopback providers",
+    )
     parser.add_argument("--app-dir", default=str(Path(__file__).resolve().parent), help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -673,7 +851,7 @@ def main():
             allowed.add(name)
 
     Handler.app_dir = Path(args.app_dir)
-    Handler.cache = UsageCache(args.ccusage, args.ttl_seconds)
+    Handler.cache = UsageCache(args.ccusage, args.ttl_seconds, args.local_providers)
     Handler.allowed_hosts = allowed
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)

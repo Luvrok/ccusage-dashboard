@@ -14,10 +14,15 @@ services:
       OPENCODE_DATA_DIR: "/data/opencode"
       PI_AGENT_DIR: "/data/pi-agent"
       TZ: "${TZ:-UTC}"
+      # local providers are auto-detected from OpenCode config if mounted,
+      # or force them here (local models are then no price / cost 0):
+      # LOCAL_PROVIDERS: "llama-swap,rustingstrata"
     volumes:
       # adjust paths or remove a mount if you do not use that agent
       - "${HOME}/.local/share/opencode:/data/opencode:ro"
       - "${HOME}/.pi/agent:/data/pi-agent:ro"
+      # optional: mount OpenCode config so local providers are detected
+      # - "${HOME}/.config/opencode/opencode.json:/home/dashboard/.config/opencode/opencode.json:ro"
       # persist ccusage's fixed pricing cache across container rebuilds
       - ccusage-cache:/home/dashboard/.cache/ccusage
 

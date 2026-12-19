@@ -25,6 +25,17 @@ Edit `docker-compose.yml` if your config lives elsewhere:
 - The OpenCode directory contains `opencode.db` and is read by ccusage plus
   (read-only, for the provider filter) by the dashboard itself. The mount must
   be readable by the container user; keep `:ro`.
+- Local providers (`llama-swap`, `rustingstrata`, any loopback endpoint) are
+  cost 0 / "no price". Detection reads OpenCode's config; in Docker either
+  mount it or set `LOCAL_PROVIDERS`:
+  ```yaml
+  environment:
+    LOCAL_PROVIDERS: "llama-swap,rustingstrata"
+  volumes:
+    - "${HOME}/.config/opencode/opencode.json:/home/dashboard/.config/opencode/opencode.json:ro"
+  ```
+  Mounting is optional; without it, local models whose names collide with
+  priced LiteLLM models can show a fake cost.
 - ccusage also auto-detects other supported agents (Claude Code, Codex, etc.)
   from their usual home directories. Mount those read-only under
   `/home/dashboard/...` if you want them included, or skip them.
@@ -204,6 +215,12 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
 - **Docker shows an empty dashboard**: mount the agent data directories to
   `/data/opencode` and `/data/pi-agent` (read-only) and set
   `OPENCODE_DATA_DIR` / `PI_AGENT_DIR` accordingly.
+- **A local model shows a cost** (for example `llama-swap` -> `inkling`):
+  ccusage prices models by name using LiteLLM, and a local model name can
+  collide with a priced one. The dashboard zeroes cost and marks "no price" for
+  providers detected as local from OpenCode config (loopback `baseURL` or
+  `(local)` in the name). If the config is not readable (Docker, other user),
+  pass `--local-providers llama-swap,rustingstrata` or set `LOCAL_PROVIDERS`.
 - **Rhythm panel is empty for `pi`**: it uses hourly timestamps from OpenCode's
   database, which pi sessions do not expose here. Heatmap, cards, chart and
   models still include pi. Selecting an OpenCode provider fills Rhythm.

@@ -764,7 +764,7 @@
         const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1);
         const chip = agent ? `<span class="agent-chip">${esc(agent)}</span>` : '';
         const cost = m.missing
-          ? '<span class="noprice" title="Model has no LiteLLM price">no price</span>'
+          ? '<span class="noprice" title="Local or unpriced model: no API price">no price</span>'
           : `<span class="model-cost">${fmtCost(m.cost)}</span>`;
         return `<tr class="model-row" data-model="${esc(m.name)}" title="Open model stats">
           <td><button class="model-link" type="button" data-model="${esc(m.name)}"><span class="model-name">${chip}<span class="model-label">${esc(label)}</span></span></button></td>
@@ -1117,7 +1117,7 @@
       .join('<span class="meta-sep">·</span>');
 
     const costValue = cur.missing ? 'no price' : `≈ ${fmtCost(cur.cost)}`;
-    const costSub = cur.missing ? 'model has no LiteLLM price' : 'estimate from LiteLLM pricing';
+    const costSub = cur.missing ? 'local or unpriced model' : 'estimate from LiteLLM pricing';
     const shareStr = share >= 10 ? share.toFixed(0) : share.toFixed(1);
 
     els.dialogBody.innerHTML = `
