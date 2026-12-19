@@ -56,11 +56,11 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
 
 ## What you get
 
-- **Today, 7 days, 30 days, all time**: total tokens, estimated cost, the
-  input / output / cache breakdown, and a trend against the previous period
-  (Today vs yesterday, 7 days vs last week, 30 days vs the prior 30 days; All
-  time shows average tokens per active day). Click a card to choose the period
-  used by the model panel.
+- **Today, 7 days, 30 days, all time**: total tokens, estimated cost, an
+  input / output split bar and a trend against the previous period on the same
+  line as the cost (Today vs yesterday, 7 days vs last week, 30 days vs the
+  prior 30 days; All time shows average tokens per active day). Click a card
+  to choose the period used by the model panel.
 - **Provider filter**: `All providers`, individual OpenCode providers such as
   `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`, `openrouter`,
   `google`, plus `pi`. ccusage itself only exposes per-agent usage
@@ -68,28 +68,33 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   read-only to attribute OpenCode usage to its `providerID`, scaled to the
   ccusage totals for each day and model. If the database is unavailable the
   filter falls back to the agent-level split (`opencode`, `pi`).
-- **A chart that shows fresh work**: cache reads are usually ~99% of the volume,
-  so bars stack input, output and cache writes, with a 7-day rolling average
-  line. Cache reads stay in the cards, the model table and the hover tooltip.
-  Ranges: 30 days / 90 days / all time.
+- **A chart that shows input + output**: cache reads (often ~99% of volume)
+  and cache writes are excluded from bar heights, so bars stack only input and
+  output with a 7-day rolling average line. The hover tooltip still shows
+  cache read, cache write, total tokens and cost. Ranges: 30 days / 90 days /
+  all time.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
-  token structure, and a 30-day sparkline excluding cache reads.
-- **Sparklines in every period card**: a compact daily fresh-token trend next
+  input / output split, and a 30-day input+output sparkline. Totals still
+  count cache normally.
+- **Sparklines in every period card**: a compact daily input+output trend next
   to the big number.
-- **Activity heatmap**: 12-week GitHub-style calendar of fresh tokens
-  (excluding cache reads), following the selected provider; hover for the
-  exact day, total and cost.
+- **Provider dropdown**: a custom keyboard-accessible menu rather than a
+  native select; options follow the provider filter above.
+- **Activity heatmap**: 24-week GitHub-style calendar of input + output,
+  following the selected provider; hover shows input+output, cache, total and
+  cost.
 - **Rhythm**: weekday × local-hour heatmap built from OpenCode message
-  timestamps (fresh tokens and requests per cell), also filtered by
-  provider. `pi` has no hourly timestamps in this view, so it shows a note
-  there while staying available everywhere else.
-- **Insights**: all-time cache read share, average fresh tokens and cost per
-  active day, peak day, busiest weekday and active days in the last 30.
+  timestamps (input+output and requests per cell), also filtered by provider.
+  `pi` has no hourly timestamps in this view, so it shows a note there while
+  staying available everywhere else.
+- **Insights**: all-time longest active streak, average input+output and cost
+  per active day, peak day, busiest weekday and active days in the last 30,
+  laid out in a full-width row with aligned typography.
 - **Grid layout**: CSS grid with fixed 12 px gaps; the chart and model panels
-  share a compact height, and the lower activity row has equal-height panels
-  with no leftover holes.
-- **Dark and light themes**: follows your system preference on first load; the
-  header toggle switches immediately and remembers your choice.
+  share a compact height, Activity and Rhythm split the next row 50/50, and
+  Insights spans the full width underneath.
+- **Dark and light themes**: follows your system preference on first load; an
+  icon toggle in the header switches immediately and remembers your choice.
 - **Localhost and bounded disk use**: the server runs ccusage at most once per
   60 seconds, caches the snapshot in memory and writes nothing to disk.
   ccusage only keeps its fixed pricing cache under `~/.cache/ccusage`.
@@ -131,7 +136,11 @@ accepted.
   fixed pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB,
   rewritten in place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count
-  in tokens and are marked "no price"; they are excluded from the cost total.
+  in tokens and are marked "no price" in the model table/dialog; they are
+  excluded from the cost total. Top cards show only the estimated cost.
+- All totals, costs and model rankings include cache read/write tokens; cache
+  categories are hidden from chart bars, meters and heatmaps, and remain in
+  hover tooltips and total token counts.
 
 ## Security
 

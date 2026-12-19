@@ -175,7 +175,8 @@ def load_opencode_provider_usage():
     cacheWrite, reasoning}}}}, "rhythm": {provider: {tokens: [168],
     requests: [168]}}} or None when the database is unavailable or
     unreadable. Rhythm cells are indexed by local weekday (Monday = 0) * 24 +
-    hour. Only fixed SQL is used; no request data reaches the query.
+    hour and tokens are input + output only. Only fixed SQL is used; no
+    request data reaches the query.
     """
     path = opencode_db_path()
     if not path.is_file():
@@ -237,7 +238,7 @@ def load_opencode_provider_usage():
             rhythm_entry = {"tokens": [0] * 168, "requests": [0] * 168}
             rhythm[pid] = rhythm_entry
         index = local.weekday() * 24 + local.hour
-        rhythm_entry["tokens"][index] += values[0] + values[1] + values[3]
+        rhythm_entry["tokens"][index] += values[0] + values[1]
         rhythm_entry["requests"][index] += 1
     return {"days": usage, "rhythm": rhythm}
 

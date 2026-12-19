@@ -37,7 +37,9 @@
     modelsSub: document.getElementById('models-sub'),
     modelsNote: document.getElementById('models-note'),
     agents: document.getElementById('agents'),
-    providers: document.getElementById('providers'),
+    providerButton: document.getElementById('provider-button'),
+    providerMenu: document.getElementById('provider-list'),
+    providerValue: document.getElementById('provider-value'),
     status: document.getElementById('status'),
     statusText: document.getElementById('status-text'),
     refresh: document.getElementById('refresh'),
@@ -138,7 +140,7 @@
   }
 
   function freshTotal(day) {
-    return num(day.input) + num(day.output) + num(day.cacheWrite);
+    return num(day.input) + num(day.output);
   }
 
   function periodSpec(id, todayIso) {
@@ -316,7 +318,6 @@
 
   function renderThemeToggle() {
     const next = currentTheme() === 'light' ? 'dark' : 'light';
-    els.themeToggle.textContent = next;
     els.themeToggle.setAttribute('aria-label', `Switch to ${next} theme`);
     els.themeToggle.title = `Switch to ${next} theme`;
   }
@@ -368,12 +369,38 @@
     }
   }
 
+  function providerLabel(name) {
+    return name === 'all' ? 'All providers' : name;
+  }
+
+  function setProviderMenu(open) {
+    els.providerMenu.hidden = !open;
+    els.providerButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    els.providerMenu.closest('.select-wrap').classList.toggle('is-open', open);
+  }
+
   function renderProviders() {
     const items = [{ name: 'all', label: 'All providers' }, ...state.providers.map((name) => ({ name, label: name }))];
-    els.providers.innerHTML = items
-      .map((item) => `<option value="${esc(item.name)}">${esc(item.label)}</option>`)
+    els.providerValue.textContent = providerLabel(state.selectedProvider);
+    els.providerMenu.innerHTML = items
+      .map((item) => {
+        const selected = item.name === state.selectedProvider;
+        return `<button class="provider-option" type="button" role="option" data-provider="${esc(item.name)}" aria-selected="${selected}">${esc(item.label)}</button>`;
+      })
       .join('');
-    els.providers.value = state.selectedProvider;
+  }
+
+  function chooseProvider(provider) {
+    setProviderMenu(false);
+    if (!provider || provider === state.selectedProvider) {
+      els.providerButton.focus();
+      return;
+    }
+    state.selectedProvider = provider;
+    refreshView();
+    renderAll();
+    renderProviders();
+    els.providerButton.focus();
   }
 
   function bdItem(cls, label, value) {
@@ -424,13 +451,11 @@
   function metricCard(win) {
     const agg = aggregate(windowDays(win.id));
     const active = state.selectedWindow === win.id;
-    const unpriced = [...agg.models.values()].filter((m) => m.missing).map((m) => m.name);
-    const pct = (v) => (agg.total > 0 ? Math.max(0, Math.min(100, (v / agg.total) * 100)) : 0);
+    const visible = agg.input + agg.output;
+    const pct = (v) => (visible > 0 ? Math.max(0, Math.min(100, (v / visible) * 100)) : 0);
     const segments = [
-      ['cache', agg.cacheRead],
       ['input', agg.input],
       ['output', agg.output],
-      ['write', agg.cacheWrite],
     ]
       .filter(([, value]) => value > 0)
       .map(([cls, value]) => `<i class="seg seg-${cls}" style="width:${pct(value).toFixed(3)}%"></i>`)
@@ -438,20 +463,15 @@
 
     let breakdown;
     if (agg.total > 0) {
-      const parts = [
+      breakdown = [
         bdItem('input', 'input', agg.input),
         bdItem('output', 'output', agg.output),
-        bdItem('cache', 'cache read', agg.cacheRead),
-      ];
-      if (agg.cacheWrite > 0) parts.push(bdItem('write', 'cache write', agg.cacheWrite));
-      breakdown = parts.join('');
+      ].join('');
     } else {
       breakdown = '<span class="bd-empty">no tokens in this period</span>';
     }
 
-    const costHtml = agg.total > 0
-      ? `≈ ${fmtCost(agg.cost)}${unpriced.length ? ` <span class="metric-unpriced" title="Unpriced: ${esc(unpriced.join(', '))}">· ${unpriced.length} unpriced</span>` : ''}`
-      : '—';
+    const costHtml = agg.total > 0 ? `≈ ${fmtCost(agg.cost)}` : '—';
     const spark = sparklineSvg(win.id);
 
     return `<button class="metric${active ? ' is-active' : ''}" type="button" data-window="${win.id}" aria-pressed="${active}">
@@ -499,7 +519,7 @@
         cacheRead,
         cacheWrite,
         total: input + output + cacheRead + cacheWrite,
-        fresh: input + output + cacheWrite,
+        fresh: input + output,
         cost: row ? num(row.cost) : 0,
         providers: row ? row.providers || [] : [],
       });
@@ -545,9 +565,16 @@
     };
     add('input', 'input', p.input);
     add('output', 'output', p.output);
-    add('write', 'cache write', p.cacheWrite);
-    const cache = p.cacheRead > 0
-      ? `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-cache"></i>cache read</span><span class="tt-val">${fmtFull(p.cacheRead)}</span></div><div class="tt-note">cache reads are not in the bar height</div>`
+    const cacheRows = [];
+    const addCache = (cls, label, value) => {
+      if (value > 0) {
+        cacheRows.push(`<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
+      }
+    };
+    addCache('cache', 'cache read', p.cacheRead);
+    addCache('write', 'cache write', p.cacheWrite);
+    const cache = cacheRows.length
+      ? `${cacheRows.join('')}<div class="tt-note">cache is not included in the bars</div>`
       : '';
     const providers = state.selectedProvider === 'all'
       ? p.providers
@@ -580,13 +607,13 @@
     const points = chartPoints;
     const rangeText = `${RANGE_TITLE[state.chartRange]} · ${points.length ? fmtRange(points[0].date, points[points.length - 1].date) : fmtDay(state.data.today)}`;
     if (!points.length || points.every((p) => p.fresh <= 0)) {
-      els.chart.innerHTML = '<div class="chart-placeholder">no tokens without cache reads</div>';
-      els.chartSub.textContent = `${rangeText} · excluding cache reads`;
+      els.chart.innerHTML = '<div class="chart-placeholder">no input or output tokens</div>';
+      els.chartSub.textContent = `${rangeText} · input + output`;
       els.chartFoot.textContent = '';
       return;
     }
 
-    els.chartSub.textContent = `${rangeText} · excluding cache reads`;
+    els.chartSub.textContent = `${rangeText} · input + output`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
     const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
@@ -612,7 +639,6 @@
     const stack = [
       ['input', 'input'],
       ['output', 'output'],
-      ['cacheWrite', 'cacheWrite'],
     ];
     for (let i = 0; i < n; i++) {
       const p = points[i];
@@ -655,7 +681,7 @@
     }
 
     const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
-    const aria = `Daily token bars excluding cache reads, range: ${RANGE_TITLE[state.chartRange]}. Peak ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} tokens.`;
+    const aria = `Daily input and output token bars, range: ${RANGE_TITLE[state.chartRange]}. Peak ${fmtDay(peak.date)}: ${fmtFull(peak.fresh)} tokens.`;
 
     const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
@@ -766,11 +792,11 @@
     const today = parseIso(state.data.today);
     const todayIso = isoOf(today);
     const mondayOffset = (today.getDay() + 6) % 7;
-    const start = addDays(today, -(11 * 7 + mondayOffset));
+    const start = addDays(today, -(23 * 7 + mondayOffset));
     const map = new Map(state.viewDays.map((d) => [d.date, d]));
     const cells = [];
     let maxFresh = 0;
-    for (let i = 0; i < 84; i++) {
+    for (let i = 0; i < 168; i++) {
       const d = addDays(start, i);
       const iso = isoOf(d);
       const row = map.get(iso);
@@ -781,23 +807,24 @@
         iso,
         fresh,
         future,
+        cache: row ? num(row.cacheRead) + num(row.cacheWrite) : 0,
         total: row ? num(row.total) : 0,
         cost: row ? num(row.cost) : 0,
       });
     }
     const scope = state.selectedProvider === 'all' ? 'all providers' : state.selectedProvider;
-    els.heatSub.textContent = `${scope} · last 12 weeks · fresh tokens`;
+    els.heatSub.textContent = `${scope} · last 24 weeks · input + output`;
     const html = cells
       .map((cell) => {
         if (cell.future) return '<span class="heat-cell is-future"></span>';
         const lvl = cell.fresh <= 0 || maxFresh <= 0
           ? 0
           : Math.max(1, Math.min(4, Math.ceil(4 * Math.sqrt(cell.fresh / maxFresh))));
-        const tip = `${fmtDay(cell.iso)}: ${fmtFull(cell.fresh)} fresh tokens · ${fmtFull(cell.total)} total · ≈ ${fmtCost(cell.cost)}`;
+        const tip = `${fmtDay(cell.iso)}: ${fmtTokens(cell.fresh)} input + output · cache ${fmtTokens(cell.cache)} · ${fmtTokens(cell.total)} total · ≈ ${fmtCost(cell.cost)}`;
         return `<span class="heat-cell lvl-${lvl}" data-tip="${esc(tip)}"></span>`;
       })
       .join('');
-    const aria = `Activity heatmap, last 12 weeks, ${fmtRange(isoOf(start), todayIso)}, fresh tokens excluding cache reads`;
+    const aria = `Activity heatmap, last 24 weeks, ${fmtRange(isoOf(start), todayIso)}, input and output tokens`;
     els.heatmap.setAttribute('aria-label', aria);
     els.heatmap.innerHTML = html;
   }
@@ -824,7 +851,7 @@
   function renderRhythm() {
     if (!state.data) return;
     const scope = state.selectedProvider === 'all' ? 'all providers' : state.selectedProvider;
-    els.rhythmSub.textContent = `OpenCode · ${scope} · all history · local time`;
+    els.rhythmSub.textContent = `OpenCode · ${scope} · all history · input + output`;
     const data = rhythmDataForSelected();
     if (!data) {
       els.rhythmSub.textContent = `${scope} · no hourly timestamps`;
@@ -845,12 +872,12 @@
         const idx = di * 24 + h;
         const value = data.tokens[idx];
         const requests = data.requests[idx];
-        const tip = `${day} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${fmtFull(value)} fresh tokens · ${fmtFull(requests)} requests`;
+        const tip = `${day} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${fmtTokens(value)} input + output · ${fmtFull(requests)} requests`;
         return `<span class="rhythm-cell lvl-${level(value)}" data-tip="${esc(tip)}"></span>`;
       }).join('');
       return `<div class="rhythm-row"><span class="rhythm-day">${DAY_SHORT[di]}</span>${cells}</div>`;
     }).join('');
-    els.rhythm.innerHTML = `<div class="rhythm-grid" role="img" aria-label="Fresh tokens by local weekday and hour, ${esc(scope)}, OpenCode history">${hourLabels}${rows}</div>`;
+    els.rhythm.innerHTML = `<div class="rhythm-grid" role="img" aria-label="Input and output tokens by local weekday and hour, ${esc(scope)}, OpenCode history">${hourLabels}${rows}</div>`;
   }
 
   function renderInsights() {
@@ -858,10 +885,8 @@
     const days = state.viewDays;
     const agg = aggregate(days);
     const active = days.filter((d) => num(d.total) > 0);
-    const fresh = agg.input + agg.output + agg.cacheWrite;
-    const categories = fresh + agg.cacheRead;
-    const cacheShare = categories > 0 ? (agg.cacheRead / categories) * 100 : null;
-    const avgFresh = active.length ? fresh / active.length : null;
+    const visible = agg.input + agg.output;
+    const avgVisible = active.length ? visible / active.length : null;
     const avgCost = active.length ? agg.cost / active.length : null;
     let peakDate = null;
     let peakFresh = 0;
@@ -883,6 +908,21 @@
         busyIdx = i;
       }
     });
+    const activeDates = new Set(active.map((d) => d.date));
+    let longest = 0;
+    let streak = 0;
+    if (days.length) {
+      const first = parseIso(days[0].date);
+      const last = parseIso(days[days.length - 1].date);
+      for (let d = first; d <= last; d = addDays(d, 1)) {
+        if (activeDates.has(isoOf(d))) {
+          streak++;
+          if (streak > longest) longest = streak;
+        } else {
+          streak = 0;
+        }
+      }
+    }
     const today = parseIso(state.data.today);
     const start30 = isoOf(addDays(today, -29));
     const active30 = days.filter((d) => d.date >= start30 && d.date <= state.data.today && num(d.total) > 0).length;
@@ -890,13 +930,13 @@
     els.insightsSub.textContent = `${scope} · all time`;
     const tiles = [
       {
-        label: 'Cache read share',
-        value: cacheShare === null ? '—' : `${fmtPct(cacheShare, 1)}%`,
-        sub: 'of all tokens',
+        label: 'Longest streak',
+        value: longest > 0 ? `${longest} days` : '—',
+        sub: 'active days in a row',
       },
       {
-        label: 'Avg fresh / day',
-        value: avgFresh === null ? '—' : fmtTokens(avgFresh),
+        label: 'Avg input + output',
+        value: avgVisible === null ? '—' : fmtTokens(avgVisible),
         sub: 'per active day',
       },
       {
@@ -912,7 +952,7 @@
       {
         label: 'Busiest weekday',
         value: busyIdx >= 0 ? DAY_NAMES[busyIdx] : '—',
-        sub: busyIdx >= 0 ? `${fmtTokens(busyVal)} fresh` : 'no data',
+        sub: busyIdx >= 0 ? `${fmtTokens(busyVal)} input + output` : 'no data',
       },
       {
         label: 'Active days',
@@ -986,12 +1026,11 @@
   }
 
   function breakdownHtml(m) {
-    const total = m.total || 1;
+    const visible = m.input + m.output;
+    const total = visible || 1;
     const parts = [
       ['input', 'input', m.input],
       ['output', 'output', m.output],
-      ['cache', 'cache read', m.cacheRead],
-      ['write', 'cache write', m.cacheWrite],
     ];
     const segs = parts
       .filter(([, , value]) => value > 0)
@@ -1040,7 +1079,7 @@
     const cols = bars
       .map((b) => {
         const h = maxFresh > 0 ? Math.max(3, Math.round((b.fresh / maxFresh) * 100)) : 3;
-        const tip = `${fmtDay(b.iso)}: ${fmtFull(b.fresh)} tokens excluding cache, ${fmtFull(b.total)} total`;
+        const tip = `${fmtDay(b.iso)}: ${fmtFull(b.fresh)} input + output, ${fmtFull(b.total)} total`;
         return `<span class="spark-col" title="${tip}"><i class="spark-bar${b.fresh > 0 ? '' : ' is-zero'}" style="height:${b.fresh > 0 ? h : 3}%"></i></span>`;
       })
       .join('');
@@ -1048,8 +1087,8 @@
     const last = bars[bars.length - 1].iso;
     const foot = active > 0
       ? `peak: ${fmtDay(peakDate)} · ${fmtTokens(peakFresh)} · ${active} of 30 days`
-      : 'no tokens without cache reads in the last 30 days';
-    return `<div class="spark" role="img" aria-label="Model tokens by day for the last 30 days, excluding cache reads">${cols}</div>
+      : 'no input or output tokens in the last 30 days';
+    return `<div class="spark" role="img" aria-label="Model input and output tokens by day for the last 30 days">${cols}</div>
       <div class="spark-axis"><span>${fmtDay(first)}</span><span>${fmtDay(last)}</span></div>
       <p class="dsec-foot">${foot}</p>`;
   }
@@ -1112,11 +1151,11 @@
         </div>
       </div>
       <section class="dsec">
-        <h4>Token breakdown <span class="dsec-hint">for period</span></h4>
+        <h4>Input + output <span class="dsec-hint">for period</span></h4>
         ${breakdownHtml(cur)}
       </section>
       <section class="dsec">
-        <h4>Last 30 days <span class="dsec-hint">excluding cache reads</span></h4>
+        <h4>Last 30 days <span class="dsec-hint">input + output</span></h4>
         ${sparklineHtml(name)}
       </section>`;
 
@@ -1144,10 +1183,10 @@
     els.models.innerHTML = '<p class="skeleton-text">loading ccusage…</p>';
     els.modelsNote.textContent = '';
     els.modelsSub.textContent = 'choose a period';
-    els.heatmap.innerHTML = Array.from({ length: 84 }, () => '<span class="heat-cell"></span>').join('');
-    els.heatSub.textContent = 'last 12 weeks · fresh tokens';
+    els.heatmap.innerHTML = Array.from({ length: 168 }, () => '<span class="heat-cell"></span>').join('');
+    els.heatSub.textContent = 'last 24 weeks · input + output';
     els.rhythm.innerHTML = '<div class="panel-empty">loading ccusage…</div>';
-    els.rhythmSub.textContent = 'OpenCode · local weekday × hour';
+    els.rhythmSub.textContent = 'OpenCode · input + output by weekday and hour';
     els.insights.innerHTML = '';
     els.insightsSub.textContent = 'all time';
   }
@@ -1188,9 +1227,9 @@
         els.models.innerHTML = '<p class="model-empty">No data. Check the ccusage-dashboard service and press retry.</p>';
         els.modelsNote.textContent = '';
         els.heatmap.innerHTML = '';
-        els.heatSub.textContent = 'last 12 weeks · fresh tokens';
+        els.heatSub.textContent = 'last 24 weeks · input + output';
         els.rhythm.innerHTML = '<div class="panel-empty">ccusage failed</div>';
-        els.rhythmSub.textContent = 'OpenCode · local weekday × hour';
+        els.rhythmSub.textContent = 'OpenCode · input + output by weekday and hour';
         els.insights.innerHTML = '';
         els.insightsSub.textContent = 'all time';
         showBanner(`Failed to get ccusage data: ${message}`, true);
@@ -1230,12 +1269,57 @@
     renderMetrics();
     renderModels();
   });
-  els.providers.addEventListener('change', () => {
-    const provider = els.providers.value;
-    if (!provider || provider === state.selectedProvider) return;
-    state.selectedProvider = provider;
-    refreshView();
-    renderAll();
+  els.providerButton.addEventListener('click', () => {
+    const willOpen = els.providerMenu.hidden;
+    setProviderMenu(willOpen);
+    if (willOpen) {
+      const selected = els.providerMenu.querySelector('[aria-selected="true"]') || els.providerMenu.querySelector('.provider-option');
+      if (selected) selected.focus();
+    }
+  });
+  els.providerButton.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (els.providerMenu.hidden) {
+        setProviderMenu(true);
+        const selected = els.providerMenu.querySelector('[aria-selected="true"]') || els.providerMenu.querySelector('.provider-option');
+        if (selected) selected.focus();
+      }
+    } else if (ev.key === 'Escape') {
+      setProviderMenu(false);
+    }
+  });
+  els.providerMenu.addEventListener('click', (ev) => {
+    const option = ev.target.closest('[data-provider]');
+    if (!option) return;
+    chooseProvider(option.dataset.provider);
+  });
+  els.providerMenu.addEventListener('keydown', (ev) => {
+    const options = [...els.providerMenu.querySelectorAll('.provider-option')];
+    const index = options.indexOf(document.activeElement);
+    if (!options.length) return;
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      options[(index + 1 + options.length) % options.length].focus();
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      options[(index - 1 + options.length) % options.length].focus();
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      options[0].focus();
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      options[options.length - 1].focus();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      setProviderMenu(false);
+      els.providerButton.focus();
+    } else if (ev.key === 'Tab') {
+      setProviderMenu(false);
+    }
+  });
+  document.addEventListener('click', (ev) => {
+    if (!ev.target.closest || !ev.target.closest('#provider-select')) setProviderMenu(false);
   });
   els.models.addEventListener('click', (ev) => {
     const target = ev.target.closest('[data-model]');
