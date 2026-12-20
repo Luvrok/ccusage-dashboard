@@ -160,7 +160,7 @@ python3 server.py --ccusage /path/to/ccusage
 ```
 
 All options can also be set with `HOST`, `PORT`, `CACHE_TTL_SECONDS`,
-`CCUSAGE_BIN` and `ALLOWED_HOSTS`.
+`CCUSAGE_BIN`, `ALLOWED_HOSTS` and `LOCAL_PROVIDERS`.
 
 ## Public hosting (reverse proxy)
 

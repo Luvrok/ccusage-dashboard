@@ -15,7 +15,8 @@ packages. Only `ccusage` is an external runtime dependency.
   OpenCode SQLite reads, provider/local-provider attribution, API, security.
 - `index.html` - single-page markup, panels and controls.
 - `app.js` - all frontend state and rendering: cards, chart, models, dialog,
-  Activity heatmap, Rhythm, Insights, provider menu, tooltips.
+  Activity heatmap, Rhythm, Insights, provider menu, tooltips, calendar
+  date/range picker (`Pick date`, Day/Range modes, custom selection).
 - `style.css` - dark/light variables, grid layout, components.
 - `theme.js` - early theme choice before CSS paints (localStorage key
   `ccusage-dashboard-theme`; follows system preference until manually set).
@@ -128,8 +129,10 @@ Before calling a UI change done:
 2. Check `/api/usage` has the expected fields and no stale data.
 3. Verify in a real browser (Playwright is available in this environment):
    top periods, chart bars/tooltips, Models, provider filter (including `pi`
-   fallback), lower `7d/30d/all` buttons and subtitles, light/dark themes,
-   widths from 1600 down to 390, and zero console errors.
+   fallback), calendar Day and Range picks (including cross-month, old day
+   fallback, Escape/outside close, future days disabled, model dialog in a
+   custom selection), lower `7d/30d/all` buttons and subtitles, light/dark
+   themes, widths from 1600 down to 390, and zero console errors.
 4. If the visual layout changed, regenerate `docs/screenshot.png` and
    `docs/screenshot-light.png`.
 5. Update `README.md`, `INSTALL.md` and `SECURITY.md` in the same commit when
@@ -164,6 +167,9 @@ podman rm -f ccusage-dash-test
   attribution; local providers also need either the config mount or
   `LOCAL_PROVIDERS` set.
 - `pi` has no hourly timestamps here; don't fabricate hourly cost/usage for it.
+- The calendar picker and custom day/range selection are client-side only:
+  `/api/usage` takes no date parameters; filter the cached snapshot in the
+  browser so switching days/ranges does not refetch ccusage.
 - Keep demo/screenshot data safe: no hostnames, IPs, tokens, keys or private
   domains in files or commits. Use the git identity from config; no AI
   co-author lines.

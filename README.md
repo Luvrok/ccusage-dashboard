@@ -4,8 +4,9 @@
 
 `ccusage-dashboard` turns [ccusage](https://github.com/ccusage/ccusage) into one
 calm, readable localhost page: token totals for today, 7 days, 30 days and all
-time; cost estimates; trends; a daily chart that stays useful without the
-cache-read flood; and a drill-down for every model.
+time; an interactive calendar for any day or date range; cost estimates;
+trends; a chart that stays useful without the cache-read flood; and a
+drill-down for every model.
 
 It is deliberately small: Python standard library, vanilla JS/CSS, no build
 step, no database, no telemetry, no external assets. Everything stays on your

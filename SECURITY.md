@@ -138,6 +138,10 @@ Checked locally against a running instance:
 - Second `/api/usage` request within the TTL → `cached: true`, no ccusage run.
 - Model and provider names containing `<script>` markup are escaped in the
   rendered page and dialog.
+- The calendar picker, custom day/range selection, provider filter, chart
+  modes and lower heatmap periods are entirely client-side: `/api/usage` has
+  no request parameters, and the browser filters the cached snapshot without
+  sending dates, model names or provider choices to the server.
 - Provider attribution: fixed read-only query against OpenCode's SQLite
   database; with `OPENCODE_DB` pointing to a missing file the server falls back
   to the agent split (`opencode`, `pi`). With the database mounted read-only in
