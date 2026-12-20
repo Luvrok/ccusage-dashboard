@@ -2,8 +2,8 @@
 
 Guide for agents working on `ccusage-dashboard`, a standalone localhost
 dashboard for [`ccusage`](https://github.com/ccusage/ccusage) token usage.
-This repository is separate from the author's dotfiles; do not wire it into
-`~/HOME/infra/dotfiles`.
+The author's dotfiles (`~/HOME/infra/dotfiles`) enable the Home Manager module
+as a user service on the desktop; deployment config lives there.
 
 UI, code comments, docs and commit messages are in English. Keep the page
 vanilla: no build step, no frontend dependencies, no third-party Python
