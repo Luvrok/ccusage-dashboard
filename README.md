@@ -61,6 +61,13 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   line as the cost (Today vs yesterday, 7 days vs last week, 30 days vs the
   prior 30 days; All time shows average tokens per active day). Click a card
   to choose the period used by the chart and model panel.
+- **Calendar picker**: `Pick date` in the header opens an interactive month
+  calendar with `Day` and `Range` modes. Day picks any day; Range picks a start
+  and end day (even across months). A custom day shows hourly bars, 2–7 days
+  show 4-hour buckets, and longer ranges show daily bars with the 7-day
+  average. Models and the model dialog follow the selected day/range; clicking
+  a top card clears the custom selection. Days before OpenCode hourly coverage
+  fall back to daily bars with a subtitle note.
 - **Provider filter**: `All providers`, individual OpenCode providers such as
   `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`, `openrouter`,
   `google`, plus `pi`. ccusage itself only exposes per-agent usage
@@ -70,12 +77,14 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   filter falls back to the agent-level split (`opencode`, `pi`).
 - **A chart that shows input + output**: cache reads (often ~99% of volume)
   and cache writes are excluded from bar heights, so bars stack only input and
-  output. The chart follows the selected top card: Today is 24 hourly bars,
-  7 days is 42 four-hour buckets, 30 days and all time are daily bars with a
-  7-day rolling average line. The hover tooltip still shows cache read, cache
-  write, total tokens, requests (hourly) and cost (daily). Hourly buckets come
-  from OpenCode timestamps; a provider without hourly data (such as `pi`)
-  falls back to daily bars and says so in the subtitle.
+  output. The chart follows the selected top card or calendar pick: Today and
+  a single custom day are 24 hourly bars, 7 days and custom ranges up to 7
+  days are 42 or fewer four-hour buckets, and 30 days, all time and longer
+  custom ranges are daily bars with a 7-day rolling average line. The hover
+  tooltip still shows cache read, cache write, total tokens, requests (hourly)
+  and cost (daily). Hourly buckets come from OpenCode timestamps; providers or
+  days without hourly data (such as `pi`) fall back to daily bars and say so
+  in the subtitle.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
   input / output split, and a 30-day input+output sparkline. Totals still
   count cache normally.
@@ -149,10 +158,11 @@ accepted.
 - The server writes no files and keeps no history. The OpenCode lookup is a
   fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`); its result
   is merged with the ccusage snapshot in memory. It returns provider/model
-  day totals, per-day hourly buckets for the last 31 local days (today, 7-day
-  chart and 7d/30d Rhythm) and all-time weekday/hour aggregates; message text
-  is never read. ccusage itself maintains a fixed pricing cache under
-  `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in place).
+  day totals, per-day hourly buckets for every day in OpenCode's database
+  (hourly/4-hour charts and 7d/30d Rhythm) and all-time weekday/hour
+  aggregates; message text is never read. ccusage itself maintains a fixed
+  pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in
+  place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count
   in tokens and are marked "no price" in the model table/dialog; they are
   excluded from the cost total. Top cards show only the estimated cost.

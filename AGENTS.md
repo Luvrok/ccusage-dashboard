@@ -42,12 +42,14 @@ packages. Only `ccusage` is an external runtime dependency.
   text or interpolate request data.
 - The same OpenCode rows produce:
   - `hourly`: per local day/provider hourly `input`, `output`, `cacheRead`,
-    `cacheWrite`, `requests` arrays for the last 31 local days;
+    `cacheWrite`, `requests` arrays for every day in OpenCode's database;
   - `rhythm`: per provider all-time weekday (Monday = 0) x local hour arrays
     of `tokens` (input + output) and `requests`.
 - `pi` (and other agents without OpenCode hourly timestamps) has no hourly
   detail; `pi` still appears in daily totals/models/heatmap. Rhythm shows a
-  note, and Today/7-day charts fall back to daily bars with a subtitle note.
+  note, and hourly views (Today, 7 days, short custom ranges) fall back to
+  daily bars with a subtitle note. Days before OpenCode hourly coverage also
+  fall back to daily bars.
 - Local OpenCode providers (loopback `baseURL` such as `localhost`, `127.*`,
   `::1`, `0.0.0.0`, `host.docker.internal`, `*.local`, or `(local)` in the
   configured name) have cost 0 and models marked `missingPricing` / "no price",
@@ -61,13 +63,31 @@ packages. Only `ccusage` is an external runtime dependency.
 - Metric cards (`today`, `week`, `month`, `all`) select `selectedWindow`,
   which drives both the chart and the Models panel. Do not bring back the old
   separate chart range buttons.
-- Chart modes follow `selectedWindow`:
-  - `today` -> 24 hourly bars;
-  - `week` -> 7 days x six 4-hour buckets (42 bars);
-  - `month`, `all` -> daily bars with 7-day rolling average.
-  Hourly/4-hour bars need OpenCode hourly data; fallback is daily bars.
-  Hourly tooltips show input, output, cache read/write, total and requests;
-  daily tooltips show cost instead of requests (hourly cost is not invented).
+- The `Pick date` button in the masthead opens the interactive month calendar
+  (`#date-popover`, rendered by `renderDatePicker`):
+  - `Day` mode: clicking a day applies a single-day custom selection and
+    closes the picker;
+  - `Range` mode: click a start day, then an end day (months can be changed
+    between clicks); the order is normalized and the picker closes;
+  - future days and next-month navigation past today are disabled; Escape and
+    outside clicks close the picker; month navigation is Monday-first;
+  - a custom selection sets `state.selectedWindow = 'custom'` and
+    `state.customRange = { start, end }`; top metric cards become inactive,
+    the date button becomes active with the selected label, and clicking any
+    top card clears `customRange` and returns to the preset.
+  - `periodSpec('custom', ...)`, `windowDays`, `rangeLabel`, `selectionTitle`
+    and `openModelDialog` all understand custom day/range; previous-period
+    trend is the immediately preceding equal-length range.
+- Chart modes follow `selectedWindow` (and custom range length):
+  - `today` and a custom single day -> 24 hourly bars;
+  - `week` and custom ranges of 2–7 days -> four-hour buckets;
+  - `month`, `all` and custom ranges > 7 days -> daily bars with 7-day
+    rolling average.
+  Hourly/4-hour bars need OpenCode hourly coverage for the selected scope;
+  if any day with daily tokens lacks hourly data, fall back to daily bars with
+  `no hourly timestamps` in the subtitle. Hourly tooltips show input, output,
+  cache read/write, total and requests; daily tooltips show cost instead of
+  requests (hourly cost is not invented).
 - Activity and Rhythm each have their own independent `7d` / `30d` / `all`
   buttons (not a dropdown), default `30d`; their subtitles always show the
   provider scope, period and date range. Rhythm `7d`/`30d` sums weekday/hour

@@ -224,8 +224,10 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
 - **Rhythm panel is empty for `pi`**: it and the hourly/4-hour chart views use
   hourly timestamps from OpenCode's database, which pi sessions do not expose
   here. Heatmap, cards, daily chart and models still include pi; selecting
-  Today/7 days with `pi` falls back to daily chart bars. Selecting an OpenCode
-  provider fills Rhythm and hourly chart detail.
+  Today, 7 days or a custom short date range with `pi` falls back to daily
+  chart bars. Selecting an OpenCode provider fills Rhythm and hourly chart
+  detail. Custom days before OpenCode's recorded timestamps also fall back to
+  daily bars with a subtitle note.
 - **Provider list only shows `opencode` and `pi`**: the OpenCode database was
   not readable (or the schema is new), so the dashboard fell back to the
   ccusage agent split. Check that `OPENCODE_DATA_DIR` points to the directory

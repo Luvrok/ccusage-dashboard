@@ -22,6 +22,7 @@
     providers: [],
     selectedProvider: 'all',
     selectedWindow: 'month',
+    customRange: null,
     heatPeriod: '30',
     rhythmPeriod: '30',
     loading: false,
@@ -43,6 +44,9 @@
     providerButton: document.getElementById('provider-button'),
     providerMenu: document.getElementById('provider-list'),
     providerValue: document.getElementById('provider-value'),
+    dateButton: document.getElementById('date-button'),
+    dateValue: document.getElementById('date-value'),
+    datePopover: document.getElementById('date-popover'),
     status: document.getElementById('status'),
     statusText: document.getElementById('status-text'),
     refresh: document.getElementById('refresh'),
@@ -63,6 +67,13 @@
   };
 
   let chartPoints = [];
+  const datePicker = {
+    open: false,
+    mode: 'day',
+    viewYear: 0,
+    viewMonth: 0,
+    pendingStart: null,
+  };
 
   function num(value) {
     const n = Number(value);
@@ -142,12 +153,46 @@
     return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}`;
   }
 
+  function fmtCustomRange(startIso, endIso) {
+    const todayYear = state.data ? parseIso(state.data.today).getFullYear() : new Date().getFullYear();
+    const a = parseIso(startIso);
+    const b = parseIso(endIso);
+    const withYear = a.getFullYear() !== todayYear || b.getFullYear() !== todayYear;
+    if (startIso === endIso) return fmtDay(startIso, withYear);
+    const endWithYear = withYear || a.getFullYear() !== b.getFullYear();
+    return `${fmtDay(startIso, withYear)} – ${fmtDay(endIso, endWithYear)}`;
+  }
+
   function freshTotal(day) {
     return num(day.input) + num(day.output);
   }
 
+  function countDaysInclusive(startIso, endIso) {
+    let count = 0;
+    const end = parseIso(endIso);
+    for (let d = parseIso(startIso); d <= end; d = addDays(d, 1)) count++;
+    return Math.max(0, count);
+  }
+
   function periodSpec(id, todayIso) {
     const today = parseIso(todayIso);
+    if (id === 'custom') {
+      if (!state.customRange) {
+        return { start: null, end: null, prevStart: null, prevEnd: null, trendLabel: null };
+      }
+      const { start, end } = state.customRange;
+      const count = Math.max(1, countDaysInclusive(start, end));
+      const startDate = parseIso(start);
+      const prevEnd = isoOf(addDays(startDate, -1));
+      const prevStart = isoOf(addDays(startDate, -count));
+      return {
+        start,
+        end,
+        prevStart,
+        prevEnd,
+        trendLabel: count === 1 ? 'vs previous day' : `vs prior ${count} days`,
+      };
+    }
     if (id === 'today') {
       const yesterday = isoOf(addDays(today, -1));
       return { start: todayIso, end: todayIso, prevStart: yesterday, prevEnd: yesterday, trendLabel: 'vs yesterday' };
@@ -226,10 +271,18 @@
   function rangeLabel(id) {
     if (!state.data) return '';
     const spec = periodSpec(id, state.data.today);
+    if (id === 'custom' && spec.start) return fmtCustomRange(spec.start, spec.end);
     if (spec.start) return fmtRange(spec.start, spec.end);
     const days = windowDays(id);
     if (!days.length) return fmtDay(state.data.today);
     return fmtRange(days[0].date, days[days.length - 1].date);
+  }
+
+  function selectionTitle(id) {
+    if (id !== 'custom') return WINDOW_TITLE[id] || '';
+    if (!state.customRange) return 'custom';
+    const count = countDaysInclusive(state.customRange.start, state.customRange.end);
+    return count === 1 ? 'selected day' : `${count} days`;
   }
 
   function periodRange(period) {
@@ -386,6 +439,110 @@
     }
   }
 
+  function renderDateButton() {
+    if (!els.dateButton) return;
+    const custom = state.selectedWindow === 'custom' && state.customRange;
+    els.dateButton.classList.toggle('is-active', Boolean(custom));
+    els.dateButton.setAttribute('aria-expanded', datePicker.open ? 'true' : 'false');
+    if (custom) {
+      els.dateValue.textContent = fmtCustomRange(custom.start, custom.end);
+    } else {
+      els.dateValue.textContent = 'Pick date';
+    }
+    els.dateButton.title = datePicker.open ? 'Close date picker' : 'Pick a date or range';
+  }
+
+  function applyCustomSelection(start, end) {
+    const [a, b] = start <= end ? [start, end] : [end, start];
+    state.customRange = { start: a, end: b };
+    state.selectedWindow = 'custom';
+    renderDateButton();
+    if (!state.data) return;
+    renderMetrics();
+    renderChart();
+    renderModels();
+  }
+
+  function closeDatePicker(focusButton) {
+    if (!datePicker.open) return;
+    datePicker.open = false;
+    datePicker.pendingStart = null;
+    els.datePopover.hidden = true;
+    renderDateButton();
+    if (focusButton) els.dateButton.focus();
+  }
+
+  function renderDatePicker(focusSelector) {
+    if (!datePicker.open) return;
+    const today = state.data ? parseIso(state.data.today) : new Date();
+    const todayIso = isoOf(today);
+    const year = datePicker.viewYear;
+    const month = datePicker.viewMonth;
+    const first = new Date(year, month, 1);
+    const offset = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const totalCells = Math.ceil((offset + daysInMonth) / 7) * 7;
+    const currentCustom = state.selectedWindow === 'custom' && state.customRange ? state.customRange : null;
+    const activeRange = datePicker.pendingStart
+      ? { start: datePicker.pendingStart, end: datePicker.pendingStart }
+      : currentCustom;
+    const cells = [];
+    for (let i = 0; i < totalCells; i++) {
+      const dayNum = i - offset + 1;
+      if (dayNum < 1 || dayNum > daysInMonth) {
+        cells.push('<span class="dp-day is-blank" aria-hidden="true"></span>');
+        continue;
+      }
+      const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      const future = iso > todayIso;
+      const classes = ['dp-day'];
+      if (iso === todayIso) classes.push('is-today');
+      if (activeRange) {
+        if (iso === activeRange.start) classes.push('is-start');
+        if (iso === activeRange.end) classes.push('is-end');
+        if (iso > activeRange.start && iso < activeRange.end) classes.push('is-in-range');
+      }
+      const label = `${MONTHS_LONG[month]} ${dayNum}, ${year}`;
+      const pressed = Boolean(activeRange && iso >= activeRange.start && iso <= activeRange.end);
+      cells.push(`<button class="${classes.join(' ')}" type="button" data-dp-day="${iso}"${future ? ' disabled' : ''} aria-label="${label}" aria-pressed="${pressed}">${dayNum}</button>`);
+    }
+    const atTodayMonth = year === today.getFullYear() && month === today.getMonth();
+    const nextDisabled = atTodayMonth || year > today.getFullYear() || (year === today.getFullYear() && month > today.getMonth());
+    const hint = datePicker.mode === 'range'
+      ? (datePicker.pendingStart ? `Start: ${fmtDay(datePicker.pendingStart)} · pick an end day` : 'Pick a start day, then an end day')
+      : 'Pick a day';
+    els.datePopover.innerHTML = `<div class="dp-head">
+        <button class="dp-nav" type="button" data-dp-nav="-1" aria-label="Previous month">‹</button>
+        <span class="dp-month">${MONTHS_LONG[month]} ${year}</span>
+        <button class="dp-nav" type="button" data-dp-nav="1" aria-label="Next month"${nextDisabled ? ' disabled' : ''}>›</button>
+      </div>
+      <div class="dp-modes" role="group" aria-label="Selection mode">
+        <button class="dp-mode${datePicker.mode === 'day' ? ' is-active' : ''}" type="button" data-dp-mode="day" aria-pressed="${datePicker.mode === 'day'}">Day</button>
+        <button class="dp-mode${datePicker.mode === 'range' ? ' is-active' : ''}" type="button" data-dp-mode="range" aria-pressed="${datePicker.mode === 'range'}">Range</button>
+      </div>
+      <div class="dp-weekdays" aria-hidden="true">${DAY_SHORT.map((d) => `<span>${d}</span>`).join('')}</div>
+      <div class="dp-grid" role="group" aria-label="Calendar days">${cells.join('')}</div>
+      <div class="dp-foot">${esc(hint)}</div>`;
+    if (focusSelector) {
+      const target = els.datePopover.querySelector(focusSelector);
+      if (target && !target.disabled) target.focus();
+    }
+  }
+
+  function openDatePicker() {
+    const today = state.data ? parseIso(state.data.today) : new Date();
+    const custom = state.selectedWindow === 'custom' && state.customRange;
+    datePicker.mode = custom && custom.start !== custom.end ? 'range' : 'day';
+    datePicker.pendingStart = null;
+    const base = custom ? parseIso(custom.start) : today;
+    datePicker.viewYear = base.getFullYear();
+    datePicker.viewMonth = base.getMonth();
+    datePicker.open = true;
+    els.datePopover.hidden = false;
+    renderDateButton();
+    renderDatePicker('[data-dp-day][aria-pressed="true"]');
+  }
+
   function providerLabel(name) {
     return name === 'all' ? 'All providers' : name;
   }
@@ -520,9 +677,42 @@
     return Object.keys(hourly).some((day) => Boolean(hourly[day] && hourly[day][provider]));
   }
 
+  function hourlyCoverageForRange(startIso, endIso) {
+    if (!state.data || !startIso || !endIso) return false;
+    if (!hasHourlyProvider(state.selectedProvider)) return false;
+    const hourly = state.data.hourly || {};
+    const dayMap = new Map(state.viewDays.map((d) => [d.date, d]));
+    const end = parseIso(endIso);
+    for (let d = parseIso(startIso); d <= end; d = addDays(d, 1)) {
+      const iso = isoOf(d);
+      const row = dayMap.get(iso);
+      if (!row || freshTotal(row) <= 0) continue;
+      const dayEntry = hourly[iso];
+      const has = state.selectedProvider === 'all'
+        ? Boolean(dayEntry && Object.keys(dayEntry).length > 0)
+        : Boolean(dayEntry && dayEntry[state.selectedProvider]);
+      if (!has) return false;
+    }
+    return true;
+  }
+
   function chartModeFor(winId) {
-    if (winId === 'today') return hasHourlyProvider(state.selectedProvider) ? 'hour' : 'day';
-    if (winId === 'week') return hasHourlyProvider(state.selectedProvider) ? 'bucket' : 'day';
+    if (!state.data) return 'day';
+    const todayIso = state.data.today;
+    if (winId === 'today') {
+      const spec = periodSpec('today', todayIso);
+      return hourlyCoverageForRange(spec.start, spec.end) ? 'hour' : 'day';
+    }
+    if (winId === 'week') {
+      const spec = periodSpec('week', todayIso);
+      return hourlyCoverageForRange(spec.start, spec.end) ? 'bucket' : 'day';
+    }
+    if (winId === 'custom' && state.customRange) {
+      const spec = periodSpec('custom', todayIso);
+      const count = countDaysInclusive(spec.start, spec.end);
+      if (count === 1) return hourlyCoverageForRange(spec.start, spec.end) ? 'hour' : 'day';
+      if (count <= 7) return hourlyCoverageForRange(spec.start, spec.end) ? 'bucket' : 'day';
+    }
     return 'day';
   }
 
@@ -607,16 +797,20 @@
     const today = parseIso(data.today);
     const todayIso = isoOf(today);
     const win = state.selectedWindow;
+    const spec = periodSpec(win, data.today);
     const mode = chartModeFor(win);
     if (mode === 'hour') {
+      const iso = spec.start || todayIso;
       const points = [];
-      for (let h = 0; h < 24; h++) points.push(hourlyPoint(todayIso, h, 1, 'hour'));
+      for (let h = 0; h < 24; h++) points.push(hourlyPoint(iso, h, 1, 'hour'));
       return points;
     }
     if (mode === 'bucket') {
+      const start = spec.start ? parseIso(spec.start) : addDays(today, -6);
+      const end = spec.end ? parseIso(spec.end) : today;
       const points = [];
-      for (let i = 6; i >= 0; i--) {
-        const iso = isoOf(addDays(today, -i));
+      for (let d = start; d <= end; d = addDays(d, 1)) {
+        const iso = isoOf(d);
         for (let slot = 0; slot < 6; slot++) points.push(hourlyPoint(iso, slot * 4, 4, 'bucket'));
       }
       return points;
@@ -624,6 +818,10 @@
     if (win === 'today') return dailyChartPoints(today, today);
     if (win === 'week') return dailyChartPoints(addDays(today, -6), today);
     if (win === 'month') return dailyChartPoints(addDays(today, -29), today);
+    if (win === 'custom') {
+      if (!spec.start || !spec.end) return dailyChartPoints(today, today);
+      return dailyChartPoints(parseIso(spec.start), parseIso(spec.end));
+    }
     const firstActive = state.viewDays.find((d) => num(d.total) > 0);
     let start = firstActive ? parseIso(firstActive.date) : today;
     if (start > today) start = today;
@@ -724,19 +922,21 @@
     if (!state.data) return;
     const win = state.selectedWindow;
     const mode = chartModeFor(win);
+    const customCount = win === 'custom' && state.customRange
+      ? countDaysInclusive(state.customRange.start, state.customRange.end)
+      : null;
     chartPoints = chartPointsFor();
     const points = chartPoints;
-    const showAverage = mode === 'day' && (win === 'month' || win === 'all');
+    const showAverage = mode === 'day' && (win === 'month' || win === 'all' || (win === 'custom' && customCount > 7));
     els.avgLegend.hidden = !showAverage;
     els.chartTitle.textContent = mode === 'hour' ? 'Tokens by hour' : mode === 'bucket' ? 'Tokens by 4 hours' : 'Tokens by day';
-    const rangeText = `${WINDOW_TITLE[win]} · ${rangeLabel(win)}`;
+    const rangeText = `${selectionTitle(win)} · ${rangeLabel(win)}`;
     const granularity = mode === 'hour' ? 'hourly' : mode === 'bucket' ? '4-hour buckets' : 'daily';
     const opencodeNote = (mode === 'hour' || mode === 'bucket') && state.selectedProvider === 'all'
       ? ' · OpenCode hourly'
       : '';
-    const fallbackNote = mode === 'day' && (win === 'today' || win === 'week') && !hasHourlyProvider(state.selectedProvider)
-      ? ' · no hourly timestamps'
-      : '';
+    const wantsHourly = win === 'today' || win === 'week' || (win === 'custom' && customCount !== null && customCount <= 7);
+    const fallbackNote = mode === 'day' && wantsHourly ? ' · no hourly timestamps' : '';
     if (!points.length || points.every((p) => p.fresh <= 0)) {
       els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · input + output`;
       els.chart.innerHTML = '<div class="chart-placeholder">no input or output tokens</div>';
@@ -851,7 +1051,7 @@
 
     const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
     const modeName = mode === 'hour' ? 'Hourly' : mode === 'bucket' ? '4-hour' : 'Daily';
-    const aria = `${modeName} input and output token bars, range: ${WINDOW_TITLE[win]} ${rangeLabel(win)}. Peak ${pointPeakLabel(peak)}: ${fmtFull(peak.fresh)} tokens.`;
+    const aria = `${modeName} input and output token bars, range: ${selectionTitle(win)} ${rangeLabel(win)}. Peak ${pointPeakLabel(peak)}: ${fmtFull(peak.fresh)} tokens.`;
 
     const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
@@ -886,7 +1086,7 @@
     });
 
     const active = points.filter((p) => p.fresh > 0);
-    const unit = mode === 'hour' ? 'hours' : mode === 'bucket' ? '4-hour slots' : 'days';
+    const unit = mode === 'hour' ? 'hours' : mode === 'bucket' ? '4-hour slots' : points.length === 1 ? 'day' : 'days';
     els.chartFoot.innerHTML = `<span>peak: ${esc(pointPeakLabel(peak))} · ${fmtTokens(peak.fresh)}</span><span>${active.length} of ${points.length} ${unit} with tokens</span>`;
   }
 
@@ -925,7 +1125,7 @@
     const id = state.selectedWindow;
     const agg = aggregate(windowDays(id));
     const providerPrefix = state.selectedProvider === 'all' ? '' : `${state.selectedProvider} · `;
-    els.modelsSub.textContent = `${providerPrefix}${WINDOW_TITLE[id]} · ${rangeLabel(id)}`;
+    els.modelsSub.textContent = `${providerPrefix}${selectionTitle(id)} · ${rangeLabel(id)}`;
     renderAgents(agg);
     const rows = [...agg.models.values()].filter((m) => m.total > 0).sort((a, b) => b.total - a.total);
     if (!rows.length) {
@@ -1332,7 +1532,7 @@
     els.dialogMeta.innerHTML = [
       agent ? `<span class="agent-chip">${esc(agent)}</span>` : '',
       state.selectedProvider !== 'all' ? `<span class="agent-chip">${esc(state.selectedProvider)}</span>` : '',
-      `<span>${WINDOW_TITLE[id]} · ${esc(rangeLabel(id))}</span>`,
+      `<span>${selectionTitle(id)} · ${esc(rangeLabel(id))}</span>`,
     ]
       .filter(Boolean)
       .join('<span class="meta-sep">·</span>');
@@ -1382,6 +1582,7 @@
   function renderAll() {
     renderStatus();
     renderMetrics();
+    renderDateButton();
     renderChart();
     renderModels();
     renderLower();
@@ -1486,11 +1687,78 @@
     const id = btn.dataset.window;
     if (!WINDOWS.some((w) => w.id === id) || state.selectedWindow === id) return;
     state.selectedWindow = id;
+    state.customRange = null;
+    renderDateButton();
     renderMetrics();
     renderChart();
     renderModels();
   });
+  els.dateButton.addEventListener('click', () => {
+    setProviderMenu(false);
+    if (datePicker.open) {
+      closeDatePicker(false);
+    } else {
+      openDatePicker();
+    }
+  });
+  els.dateButton.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      if (!datePicker.open) openDatePicker();
+    } else if (ev.key === 'Escape') {
+      closeDatePicker(false);
+    }
+  });
+  els.datePopover.addEventListener('click', (ev) => {
+    const nav = ev.target.closest('[data-dp-nav]');
+    if (nav) {
+      const delta = Number(nav.dataset.dpNav);
+      const today = state.data ? parseIso(state.data.today) : new Date();
+      const next = new Date(datePicker.viewYear, datePicker.viewMonth + delta, 1);
+      const todayMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      const bounded = next > todayMonth ? todayMonth : next;
+      datePicker.viewYear = bounded.getFullYear();
+      datePicker.viewMonth = bounded.getMonth();
+      renderDatePicker(`[data-dp-nav="${delta}"]`);
+      return;
+    }
+    const modeBtn = ev.target.closest('[data-dp-mode]');
+    if (modeBtn) {
+      const mode = modeBtn.dataset.dpMode;
+      if (mode !== datePicker.mode) {
+        datePicker.mode = mode;
+        datePicker.pendingStart = null;
+        renderDatePicker(`[data-dp-mode="${mode}"]`);
+      }
+      return;
+    }
+    const dayBtn = ev.target.closest('[data-dp-day]');
+    if (!dayBtn || dayBtn.disabled) return;
+    const iso = dayBtn.dataset.dpDay;
+    if (datePicker.mode === 'day') {
+      applyCustomSelection(iso, iso);
+      closeDatePicker(true);
+      return;
+    }
+    if (!datePicker.pendingStart) {
+      datePicker.pendingStart = iso;
+      renderDatePicker(`[data-dp-day="${iso}"]`);
+      return;
+    }
+    const start = datePicker.pendingStart;
+    const [a, b] = start <= iso ? [start, iso] : [iso, start];
+    applyCustomSelection(a, b);
+    datePicker.pendingStart = null;
+    closeDatePicker(true);
+  });
+  els.datePopover.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeDatePicker(true);
+    }
+  });
   els.providerButton.addEventListener('click', () => {
+    closeDatePicker(false);
     const willOpen = els.providerMenu.hidden;
     setProviderMenu(willOpen);
     if (willOpen) {
@@ -1540,7 +1808,10 @@
     }
   });
   document.addEventListener('click', (ev) => {
-    if (!ev.target.closest || !ev.target.closest('#provider-select')) setProviderMenu(false);
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
+    const inside = (id) => path.some((node) => node && node.id === id);
+    if (!inside('provider-select')) setProviderMenu(false);
+    if (!inside('date-select')) closeDatePicker(false);
   });
   els.models.addEventListener('click', (ev) => {
     const target = ev.target.closest('[data-model]');
@@ -1647,6 +1918,7 @@
 
   renderThemeToggle();
   renderProviders();
+  renderDateButton();
   renderLoading();
   renderStatus();
   loadUsage();

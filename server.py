@@ -622,14 +622,12 @@ def build_snapshot(raw, today, extra_local_providers=None):
     db_usage = db_data.get("days") or {}
     rhythm = db_data.get("rhythm") or {}
     db_hourly = db_data.get("hourly") or {}
-    today_date = dt.date.fromisoformat(today)
-    # hourly detail is only needed for the recent chart/rhythm ranges; trim
-    # the response to the last 31 local days
-    hourly_cutoff = (today_date - dt.timedelta(days=30)).isoformat()
+    # keep hourly buckets for every day OpenCode has timestamps so the
+    # calendar picker can open any recorded day/hour
     hourly = {
         day: providers
         for day, providers in db_hourly.items()
-        if isinstance(day, str) and day >= hourly_cutoff
+        if isinstance(day, str)
     }
     days = []
     for row in raw.get("daily") or []:

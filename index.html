@@ -19,14 +19,29 @@
         <p class="lede">OpenCode and pi · one ccusage snapshot per page load, at most once a minute</p>
       </div>
       <div class="masthead-side">
-        <div class="provider-pick" id="provider-select">
-          <span class="provider-label" id="provider-label">Provider</span>
-          <div class="select-wrap">
-            <button class="provider-button" id="provider-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="provider-list" aria-labelledby="provider-label provider-value">
-              <span id="provider-value">All providers</span>
-              <i class="select-arrow" aria-hidden="true"></i>
-            </button>
-            <div class="provider-menu" id="provider-list" role="listbox" aria-labelledby="provider-label" hidden></div>
+        <div class="masthead-controls">
+          <div class="provider-pick" id="provider-select">
+            <span class="provider-label" id="provider-label">Provider</span>
+            <div class="select-wrap">
+              <button class="provider-button" id="provider-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="provider-list" aria-labelledby="provider-label provider-value">
+                <span id="provider-value">All providers</span>
+                <i class="select-arrow" aria-hidden="true"></i>
+              </button>
+              <div class="provider-menu" id="provider-list" role="listbox" aria-labelledby="provider-label" hidden></div>
+            </div>
+          </div>
+          <div class="provider-pick date-pick" id="date-select">
+            <span class="provider-label" id="date-label">Date</span>
+            <div class="select-wrap">
+              <button class="provider-button date-button" id="date-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-popover" aria-labelledby="date-label date-value" title="Pick a date or range">
+                <span id="date-value">Pick date</span>
+                <svg class="date-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="2"/>
+                  <path d="M16 3v4M8 3v4M3 10h18"/>
+                </svg>
+              </button>
+              <div class="date-popover" id="date-popover" role="dialog" aria-label="Choose a day or range" hidden></div>
+            </div>
           </div>
         </div>
         <div class="masthead-actions">
