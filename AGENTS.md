@@ -93,10 +93,12 @@ packages. Only `ccusage` is an external runtime dependency.
   buttons (not a dropdown), default `30d`; their subtitles always show the
   provider scope, period and date range. Rhythm `7d`/`30d` sums weekday/hour
   buckets from `hourly` in that range; `all` uses the all-time aggregate.
-- Cache read/write tokens count in totals, costs and model rankings, but are
-  excluded from chart bars, meters, heatmap colors and Insights. They remain in
-  hover tooltips (both cache rows always shown, even when zero). Bars use only
-  input + output.
+- Cache read/write tokens count in totals, costs and model rankings. The main
+  chart bar height and 7-day average include total tokens (cache read/write),
+  but cache is not drawn as a bar segment: the fill shows only the input /
+  output split scaled to the total-height bar. Meters, heatmap colors and
+  Insights still exclude cache. Cache remains in hover tooltips (both cache
+  rows always shown, even when zero).
 - Provider filter has `all` plus OpenCode `providerID` buckets and `pi`
   (legacy UUID provider IDs collapse to `legacy`). When `all` is selected,
   provider breakdowns are shown where the data supports them.

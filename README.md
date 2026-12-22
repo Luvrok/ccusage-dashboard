@@ -76,9 +76,10 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   read-only to attribute OpenCode usage to its `providerID`, scaled to the
   ccusage totals for each day and model. If the database is unavailable the
   filter falls back to the agent-level split (`opencode`, `pi`).
-- **A chart that shows input + output**: cache reads (often ~99% of volume)
-  and cache writes are excluded from bar heights, so bars stack only input and
-  output. The chart follows the selected top card or calendar pick: Today and
+- **A chart sized by total tokens**: bar heights include cache reads (often
+  ~99% of volume) and cache writes, matching the metric cards and tooltips.
+  Cache is not drawn as a separate segment; the bar fill shows only the
+  input / output split. The chart follows the selected top card or calendar pick: Today and
   a single custom day are 24 hourly bars, 7 days and custom ranges up to 7
   days are 42 or fewer four-hour buckets, and 30 days, all time and longer
   custom ranges are daily bars with a 7-day rolling average line. The hover

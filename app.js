@@ -838,7 +838,7 @@
   }
 
   function rollingAverages(points) {
-    const fresh = new Map(state.viewDays.map((d) => [d.date, freshTotal(d)]));
+    const totals = new Map(points.map((p) => [p.date, p.total]));
     const firstActive = state.viewDays.find((d) => num(d.total) > 0);
     const firstIso = firstActive ? firstActive.date : points[0]?.date;
     return points.map((p) => {
@@ -849,7 +849,7 @@
         const iso = isoOf(addDays(d, -i));
         if (firstIso && iso < firstIso) continue;
         count++;
-        sum += fresh.get(iso) || 0;
+        sum += totals.get(iso) || 0;
       }
       return count ? sum / count : 0;
     });
@@ -886,7 +886,7 @@
       ['cache', 'cache read', p.cacheRead],
       ['write', 'cache write', p.cacheWrite],
     ].map(([cls, label, value]) => `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
-    const cache = `${cacheRows.join('')}<div class="tt-note">cache is not included in the bars</div>`;
+    const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · fill is input / output</div>`;
     const providers = state.selectedProvider === 'all'
       ? p.providers
           .filter((a) => num(a.total) > 0)
@@ -937,14 +937,14 @@
       : '';
     const wantsHourly = win === 'today' || win === 'week' || (win === 'custom' && customCount !== null && customCount <= 7);
     const fallbackNote = mode === 'day' && wantsHourly ? ' · no hourly timestamps' : '';
-    if (!points.length || points.every((p) => p.fresh <= 0)) {
-      els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · input + output`;
-      els.chart.innerHTML = '<div class="chart-placeholder">no input or output tokens</div>';
+    if (!points.length || points.every((p) => p.total <= 0)) {
+      els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · total tokens`;
+      els.chart.innerHTML = '<div class="chart-placeholder">no tokens</div>';
       els.chartFoot.textContent = '';
       return;
     }
 
-    els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · input + output`;
+    els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · total tokens`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
     const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
@@ -952,7 +952,7 @@
     const M = { l: compact ? 52 : 56, r: compact ? 6 : 10, t: 14, b: 30 };
     const plotW = W - M.l - M.r;
     const plotH = H - M.t - M.b;
-    const maxVal = niceCeil(Math.max(...points.map((p) => p.fresh), 0));
+    const maxVal = niceCeil(Math.max(...points.map((p) => p.total), 0));
     const n = points.length;
     const stepX = plotW / n;
     const gap = Math.max(1, Math.min(6, stepX * 0.18));
@@ -975,16 +975,23 @@
     for (let i = 0; i < n; i++) {
       const p = points[i];
       const x = M.l + i * stepX + (stepX - bw) / 2;
+      const barH = (p.total / maxVal) * plotH;
+      const fresh = p.input + p.output;
       let acc = 0;
       const segs = [];
-      for (const [key, cls] of stack) {
-        const value = p[key];
-        if (value <= 0) continue;
-        const h = (value / maxVal) * plotH;
-        const y = M.t + plotH - acc - h;
-        const hh = Math.max(h, 0.8);
-        segs.push(`<rect class="bar-seg bar-seg-${cls}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
-        acc += h;
+      if (fresh > 0) {
+        for (const [key, cls] of stack) {
+          const value = p[key];
+          if (value <= 0) continue;
+          const h = (value / fresh) * barH;
+          const y = M.t + plotH - acc - h;
+          const hh = Math.max(h, 0.8);
+          segs.push(`<rect class="bar-seg bar-seg-${cls}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+          acc += h;
+        }
+      } else if (p.total > 0) {
+        const hh = Math.max(barH, 0.8);
+        segs.push(`<rect class="bar-seg bar-seg-cacheWrite" x="${x.toFixed(2)}" y="${(M.t + plotH - hh).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
       }
       const hit = `<rect class="bar-hit" x="${(M.l + i * stepX).toFixed(2)}" y="${M.t}" width="${stepX.toFixed(2)}" height="${plotH}"/>`;
       bars.push(`<g class="bar-group" data-index="${i}">${segs.join('')}${hit}</g>`);
@@ -1049,9 +1056,9 @@
       }
     }
 
-    const peak = points.reduce((a, b) => (b.fresh > a.fresh ? b : a), points[0]);
+    const peak = points.reduce((a, b) => (b.total > a.total ? b : a), points[0]);
     const modeName = mode === 'hour' ? 'Hourly' : mode === 'bucket' ? '4-hour' : 'Daily';
-    const aria = `${modeName} input and output token bars, range: ${selectionTitle(win)} ${rangeLabel(win)}. Peak ${pointPeakLabel(peak)}: ${fmtFull(peak.fresh)} tokens.`;
+    const aria = `${modeName} token bars by total tokens including cache, range: ${selectionTitle(win)} ${rangeLabel(win)}. Peak ${pointPeakLabel(peak)}: ${fmtFull(peak.total)} tokens.`;
 
     const svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}">
       ${grid.join('')}
@@ -1085,9 +1092,9 @@
       });
     });
 
-    const active = points.filter((p) => p.fresh > 0);
+    const active = points.filter((p) => p.total > 0);
     const unit = mode === 'hour' ? 'hours' : mode === 'bucket' ? '4-hour slots' : points.length === 1 ? 'day' : 'days';
-    els.chartFoot.innerHTML = `<span>peak: ${esc(pointPeakLabel(peak))} · ${fmtTokens(peak.fresh)}</span><span>${active.length} of ${points.length} ${unit} with tokens</span>`;
+    els.chartFoot.innerHTML = `<span>peak: ${esc(pointPeakLabel(peak))} · ${fmtTokens(peak.total)}</span><span>${active.length} of ${points.length} ${unit} with tokens</span>`;
   }
 
   function renderAgents(agg) {
@@ -1594,7 +1601,7 @@
     ).join('');
     els.chartTitle.textContent = 'Tokens by day';
     els.chart.innerHTML = '<div class="chart-placeholder">loading ccusage…</div>';
-    els.chartSub.textContent = '30 days · input + output';
+    els.chartSub.textContent = '30 days · total tokens';
     els.chartFoot.textContent = '';
     els.avgLegend.hidden = true;
     els.agents.innerHTML = '';
@@ -1641,7 +1648,7 @@
         els.metrics.innerHTML = '';
         els.chartTitle.textContent = 'Tokens by day';
         els.chart.innerHTML = '<div class="chart-placeholder">ccusage failed</div>';
-        els.chartSub.textContent = '30 days · input + output';
+        els.chartSub.textContent = '30 days · total tokens';
         els.chartFoot.textContent = '';
         els.avgLegend.hidden = true;
         els.agents.innerHTML = '';
