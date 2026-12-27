@@ -1200,6 +1200,12 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
+.tt-models {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+
 .chart-foot {
   display: flex;
   flex-wrap: wrap;

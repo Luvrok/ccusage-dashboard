@@ -252,6 +252,7 @@
           cacheRead: num(slice.cacheRead),
           cacheWrite: num(slice.cacheWrite),
           cost: num(slice.cost),
+          models: slice.models || [],
         }],
         models: slice.models || [],
       };
@@ -828,6 +829,10 @@
               ? num(item.input) + num(item.output) + num(item.cacheRead) + num(item.cacheWrite)
               : num(item.total),
             cost: num(item.cost),
+            models: (item.models || []).map((m) => ({
+              name: m.name,
+              total: num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite),
+            })),
           }))
           : [],
       });
@@ -937,6 +942,22 @@
       .filter((a) => num(a.total) > 0)
       .map((a) => `<div class="tt-row"><span class="tt-label"><i class="dot" style="background:${providerColor(a.name)}"></i>${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
       .join('');
+    // Single provider, daily bars only: which models made up this day.
+    // Hourly/4-hour points carry no model attribution.
+    let modelsBlock = '';
+    if (state.selectedProvider !== 'all' && p.kind === 'day') {
+      const slice = (p.providers || []).find((a) => a.name === state.selectedProvider);
+      const models = (slice?.models || [])
+        .filter((m) => num(m.total) > 0)
+        .sort((a, b) => num(b.total) - num(a.total) || a.name.localeCompare(b.name));
+      if (models.length) {
+        const shown = models.slice(0, 8);
+        const more = models.length - shown.length;
+        modelsBlock = `<div class="tt-models">${shown
+          .map((m) => `<div class="tt-row tt-muted"><span class="tt-label">${esc(m.name)}</span><span class="tt-val">${fmtTokens(m.total)}</span></div>`)
+          .join('')}${more ? `<div class="tt-row tt-muted"><span class="tt-label">… and ${more} more</span></div>` : ''}</div>`;
+      }
+    }
     const requestsRow = p.requests !== null && p.requests !== undefined
       ? `<div class="tt-row tt-muted"><span class="tt-label">requests</span><span class="tt-val">${fmtFull(p.requests)}</span></div>`
       : '';
@@ -945,7 +966,7 @@
       : `<strong>${fmtFull(p.total)}</strong> tokens · ≈ ${fmtCost(p.cost)}`;
     return `<div class="tt-date">${title}</div>
       <div class="tt-total">${totalLine}</div>
-      ${rows.join('')}${requestsRow}${cache}${providers ? `<div class="tt-agents">${providers}</div>` : ''}`;
+      ${rows.join('')}${requestsRow}${cache}${providers ? `<div class="tt-agents">${providers}</div>` : ''}${modelsBlock}`;
   }
 
   function positionTooltip(ev) {
