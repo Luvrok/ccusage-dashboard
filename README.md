@@ -135,14 +135,14 @@ downloaded by the page; install those fonts locally for the exact look.
 | `--ccusage` | `CCUSAGE_BIN` | `ccusage` | path to the ccusage binary |
 | `--ttl-seconds` | `CACHE_TTL_SECONDS` | `60` | how long a snapshot stays in memory |
 | `--allowed-hosts` | `ALLOWED_HOSTS` | loopback names + bind host | extra comma-separated `Host` names |
-| `--local-providers` | `LOCAL_PROVIDERS` | auto from OpenCode config | extra provider IDs treated as local/free |
+| `--local-providers` | `LOCAL_PROVIDERS` | auto from OpenCode config and pi `models.json` | extra provider IDs treated as local/free |
 
 Provider attribution reads OpenCode's database read-only from
 `${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db` (falling back to
 `opencode-stable.db`). `OPENCODE_DB` can point to a specific database file.
 pi attribution reads `~/.pi/agent/sessions` (or `PI_AGENT_DIR`) read-only,
 using only assistant messages' provider, model, timestamp and usage; message
-text is never read. The same `OPENCODE_DATA_DIR` variable is also used by
+text is never stored, returned, or logged. The same `OPENCODE_DATA_DIR` variable is also used by
 ccusage; daily totals and costs come from ccusage directly.
 
 Local providers are detected from OpenCode's config (`OPENCODE_CONFIG`,
@@ -167,7 +167,7 @@ accepted.
   their results are merged with the ccusage snapshot in memory. They return
   provider/model day totals, per-day hourly buckets for every day with
   timestamps (hourly/4-hour charts and 7d/30d Rhythm) and all-time weekday/hour
-  aggregates; message text is never read. ccusage itself maintains a fixed
+  aggregates; message text is never stored, returned, or logged. ccusage itself maintains a fixed
   pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in
   place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count

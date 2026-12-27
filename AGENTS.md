@@ -44,8 +44,9 @@ packages. Only `ccusage` is an external runtime dependency.
   timestamp and usage. Shares are scaled to the ccusage daily/model totals so
   provider-filtered sums match the top-level totals, and slices for the same
   provider across clients merge into one. Usage with no provider record lands
-  in an `unknown` bucket. Only fixed SQL and fixed session fields; never read
-  message text or interpolate request data.
+  in an `unknown` bucket. Only fixed SQL and fixed session fields; message
+  text is never stored, returned, or logged, and request data is never
+  interpolated.
 - The same rows produce:
   - `hourly`: per local day/provider hourly `input`, `output`, `cacheRead`,
     `cacheWrite`, `requests` arrays for every day with timestamps;

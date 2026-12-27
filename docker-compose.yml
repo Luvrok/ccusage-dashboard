@@ -14,7 +14,8 @@ services:
       OPENCODE_DATA_DIR: "/data/opencode"
       PI_AGENT_DIR: "/data/pi-agent"
       TZ: "${TZ:-UTC}"
-      # local providers are auto-detected from OpenCode config if mounted,
+      # local providers are auto-detected from OpenCode config and pi's
+      # models.json if mounted,
       # or force them here (local models are then no price / cost 0):
       # LOCAL_PROVIDERS: "llama-swap,rustingstrata"
     volumes:

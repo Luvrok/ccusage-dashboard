@@ -27,8 +27,9 @@ Edit `docker-compose.yml` if your config lives elsewhere:
   be readable by the container user; keep `:ro`.
 - Local providers (`llama-swap`, `rustingstrata`, any loopback endpoint) are
   cost 0 / "no price". Detection reads OpenCode's config and pi's
-  `models.json` (both come from the mounts above); in Docker either mount
-  them or set `LOCAL_PROVIDERS`:
+  `models.json` (pi's comes from the pi-agent mount above; OpenCode's config
+  is the optional mount below); in Docker either mount them or set
+  `LOCAL_PROVIDERS`:
   ```yaml
   environment:
     LOCAL_PROVIDERS: "llama-swap,rustingstrata"
@@ -219,8 +220,9 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
 - **A local model shows a cost** (for example `llama-swap` -> `inkling`):
   ccusage prices models by name using LiteLLM, and a local model name can
   collide with a priced one. The dashboard zeroes cost and marks "no price" for
-  providers detected as local from OpenCode config (loopback `baseURL` or
-  `(local)` in the name). If the config is not readable (Docker, other user),
+  providers detected as local from OpenCode config or pi's `models.json`
+  (loopback `baseURL` or `(local)` in the name). If the config is not readable
+  (Docker, other user),
   pass `--local-providers llama-swap,rustingstrata` or set `LOCAL_PROVIDERS`.
 - **Rhythm panel is empty / hourly chart falls back to daily bars**: hourly
   detail comes from OpenCode's database and pi's session timestamps. If neither

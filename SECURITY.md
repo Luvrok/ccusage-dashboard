@@ -34,13 +34,13 @@ reviewed.
   immediately. pi attribution reads session files from `PI_AGENT_DIR`
   (`~/.pi/agent/sessions` by default) read-only, taking only assistant
   messages' provider, model, timestamp and usage numbers; message text is
-  never read. Pointing both sources at missing paths degrades attribution to
+  never stored, returned, or logged. Pointing both sources at missing paths degrades attribution to
   an `unknown` bucket.
 - ccusage itself is run as `ccusage --json --all --by-agent` and its JSON is
   validated before use.
 - Local provider detection reads OpenCode's config (`OPENCODE_CONFIG`,
   `OPENCODE_CONFIG_DIR` or `~/.config/opencode/opencode.json`/`.jsonc`) and
-  pi's `models.json` as read-only JSON/JSONC. Only provider keys and `baseURL`
+  pi's `models.json` as read-only JSON. Only provider keys and `baseURL`
   hosts are inspected to spot loopback endpoints; config contents are never
   returned by the API or logged. `LOCAL_PROVIDERS` overrides the result.
 - **No command injection**: ccusage is launched with `subprocess.run` and a

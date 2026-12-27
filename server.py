@@ -7,8 +7,9 @@ nothing to disk. ccusage itself maintains a fixed pricing cache under
 ~/.cache/ccusage (two files, rewritten in place).
 
 The only extra reads are OpenCode's local SQLite database, opened read-only
-with fixed SQL, and pi-agent session files, read field-by-field (provider,
-model, timestamp and usage only, never message text), to split OpenCode and
+with fixed SQL, and pi-agent session files, read field-by-field (only provider,
+model, timestamp and usage are retained; message text is never
+stored, returned, or logged), to split OpenCode and
 pi usage by the service provider behind each request. If those sources are
 unavailable the provider filter falls back to an "unknown" bucket.
 
@@ -235,14 +236,19 @@ def pi_sessions_roots():
 
     Never recursively scan an agent directory when its sessions store is
     missing: that would walk unrelated content (npm/, skills, ...). A path
-    whose basename is "sessions" is treated as a sessions store directly.
+    whose basename is "sessions", or a directory holding *.jsonl files
+    directly and no models.json, is treated as a sessions store itself.
     """
     roots = []
     for directory in pi_agent_dirs():
         sessions = directory / "sessions"
         if sessions.is_dir():
             root = sessions
-        elif directory.name == "sessions" and directory.is_dir():
+        elif (
+            directory.is_dir()
+            and not (directory / "models.json").is_file()
+            and (directory.name == "sessions" or any(directory.glob("*.jsonl")))
+        ):
             root = directory
         else:
             continue
@@ -270,7 +276,8 @@ def detect_local_providers(extra=None):
 
     Local providers have no real API cost, even if a model name happens to
     match a priced model in LiteLLM. IDs can be forced with --local-providers
-    / LOCAL_PROVIDERS in addition to OpenCode's config.
+    / LOCAL_PROVIDERS in addition to OpenCode's config and pi's
+    models.json.
     """
     names = set()
     if extra is None:
@@ -494,7 +501,7 @@ def load_pi_provider_usage():
     """Read pi-agent session files read-only for provider attribution.
 
     Only assistant messages' provider, model, timestamp and usage numbers are
-    used; message text is never read into the snapshot. Models are keyed as
+    used; message text is never stored, returned, or logged. Models are keyed as
     ccusage names it ("[pi] <model>") so they match pi's modelBreakdowns.
     Returns the same store shape as load_opencode_provider_usage, or None
     when no sessions store is readable.
@@ -521,7 +528,10 @@ def load_pi_provider_usage():
                             entry = json.loads(line)
                         except ValueError:
                             continue
-                        if not isinstance(entry, dict) or entry.get("type") != "message":
+                        if (
+                            not isinstance(entry, dict)
+                            or entry.get("type") != "message"
+                        ):
                             continue
                         message = entry.get("message")
                         if (
