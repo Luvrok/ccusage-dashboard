@@ -151,8 +151,9 @@ Checked locally against a running instance:
   list includes `opencode-go`, `opencode`, `llama-swap`, `rustingstrata` and
   the other detected providers (clients `opencode` and `pi` are not
   providers); provider token sums equal the ccusage daily totals. Rhythm and
-  the hourly/4-hour charts use the same rows (per-day hourly buckets for
-  every day with timestamps and all-time weekday/hour aggregates only,
+  the hourly/4-hour charts use the same rows (per-day hourly buckets by
+  provider and by model for every day with timestamps and all-time
+  weekday/hour aggregates only,
   no message text); activity heatmap and insights are derived from the cached
   daily snapshot. Local providers
   detected from loopback `baseURL`/`(local)` config entries (or

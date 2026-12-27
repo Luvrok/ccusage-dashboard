@@ -26,6 +26,7 @@
     viewDays: [],
     providers: [],
     providerIndex: new Map(),
+    modelIndex: new Map(),
     selectedProvider: 'all',
     selectedWindow: 'month',
     customRange: null,
@@ -295,6 +296,45 @@
 
   function providerColorClass(name) {
     return `bar-seg-p${providerColorIndex(name) % AGENT_PALETTE.length}`;
+  }
+
+  // Stable model index per snapshot (all-time category totals, keyed by
+  // lowercased display name so daily and hourly spellings agree).
+  function initModels() {
+    const totals = new Map();
+    const add = (name, value) => {
+      const key = String(name || '').toLowerCase();
+      if (!key) return;
+      totals.set(key, (totals.get(key) || 0) + num(value));
+    };
+    for (const day of state.data.days) {
+      for (const provider of day.providers || []) {
+        for (const m of provider.models || []) add(m.name, num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite));
+      }
+    }
+    for (const dayEntry of Object.values(state.data.hourly || {})) {
+      for (const entry of Object.values(dayEntry || {})) {
+        for (const m of Object.values(entry.models || {})) {
+          add(m.name, (m.input || []).reduce((s, v) => s + num(v), 0) + (m.output || []).reduce((s, v) => s + num(v), 0)
+            + (m.cacheRead || []).reduce((s, v) => s + num(v), 0) + (m.cacheWrite || []).reduce((s, v) => s + num(v), 0));
+        }
+      }
+    }
+    const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    state.modelIndex = new Map(ordered.map(([name], i) => [name, i]));
+  }
+
+  function modelColorIndex(name) {
+    const index = state.modelIndex.get(String(name || '').toLowerCase());
+    return index === undefined ? 0 : index;
+  }
+
+  function modelColor(name) {
+    return AGENT_PALETTE[modelColorIndex(name) % AGENT_PALETTE.length];
+  }
+
+  function modelColorClass(name) {
+    return `bar-seg-p${modelColorIndex(name) % AGENT_PALETTE.length}`;
   }
 
   function windowDays(id) {
@@ -782,6 +822,22 @@
       if (total > 0) providers.set(name, total);
     }
     const total = input + output + cacheRead + cacheWrite;
+    // single-provider mode stacks by model, so hourly points need the same
+    // per-model totals the daily points get from provider slices
+    let models = [];
+    if (state.selectedProvider !== 'all') {
+      const entry = day[state.selectedProvider];
+      if (entry && entry.models) {
+        for (const m of Object.values(entry.models)) {
+          let mt = 0;
+          for (let h = startHour; h < startHour + hours; h++) {
+            mt += num(m.input && m.input[h]) + num(m.output && m.output[h])
+              + num(m.cacheRead && m.cacheRead[h]) + num(m.cacheWrite && m.cacheWrite[h]);
+          }
+          if (mt > 0) models.push({ name: m.name, total: mt });
+        }
+      }
+    }
     return {
       kind,
       date: iso,
@@ -796,6 +852,7 @@
       cost: null,
       requests,
       providers: [...providers.entries()].map(([name, value]) => ({ name, total: value })),
+      models,
     };
   }
 
@@ -809,6 +866,21 @@
       const output = row ? num(row.output) : 0;
       const cacheRead = row ? num(row.cacheRead) : 0;
       const cacheWrite = row ? num(row.cacheWrite) : 0;
+      const providerEntries = row
+        ? (row.providers || []).map((item) => ({
+          name: item.name,
+          // stack height is the category sum, not slice.total (which also
+          // carries reasoning tokens)
+          total: item.input !== undefined
+            ? num(item.input) + num(item.output) + num(item.cacheRead) + num(item.cacheWrite)
+            : num(item.total),
+          cost: num(item.cost),
+          models: (item.models || []).map((m) => ({
+            name: m.name,
+            total: num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite),
+          })),
+        }))
+        : [];
       points.push({
         kind: 'day',
         date: iso,
@@ -820,21 +892,9 @@
         fresh: input + output,
         cost: row ? num(row.cost) : 0,
         requests: null,
-        providers: row
-          ? (row.providers || []).map((item) => ({
-            name: item.name,
-            // stack height is the category sum, not slice.total (which also
-            // carries reasoning tokens)
-            total: item.input !== undefined
-              ? num(item.input) + num(item.output) + num(item.cacheRead) + num(item.cacheWrite)
-              : num(item.total),
-            cost: num(item.cost),
-            models: (item.models || []).map((m) => ({
-              name: m.name,
-              total: num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite),
-            })),
-          }))
-          : [],
+        providers: providerEntries,
+        // single-provider mode stacks by model
+        models: state.selectedProvider !== 'all' ? (providerEntries[0]?.models || []) : [],
       });
     }
     return points;
@@ -937,24 +997,23 @@
       ['cache read', p.cacheRead],
       ['cache write', p.cacheWrite],
     ].map(([label, value]) => `<div class="tt-row tt-muted"><span class="tt-label">${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
-    const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · stacked by provider</div>`;
+    const stackedBy = state.selectedProvider !== 'all' && (p.models || []).some((m) => num(m.total) > 0) ? 'model' : 'provider';
+    const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · stacked by ${stackedBy}</div>`;
     const providers = (p.providers || [])
       .filter((a) => num(a.total) > 0)
       .map((a) => `<div class="tt-row"><span class="tt-label"><i class="dot" style="background:${providerColor(a.name)}"></i>${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
       .join('');
-    // Single provider, daily bars only: which models made up this day.
-    // Hourly/4-hour points carry no model attribution.
+    // Single provider: which models made up this bar, in model colours.
     let modelsBlock = '';
-    if (state.selectedProvider !== 'all' && p.kind === 'day') {
-      const slice = (p.providers || []).find((a) => a.name === state.selectedProvider);
-      const models = (slice?.models || [])
+    if (state.selectedProvider !== 'all') {
+      const models = (p.models || [])
         .filter((m) => num(m.total) > 0)
         .sort((a, b) => num(b.total) - num(a.total) || a.name.localeCompare(b.name));
       if (models.length) {
         const shown = models.slice(0, 8);
         const more = models.length - shown.length;
         modelsBlock = `<div class="tt-models">${shown
-          .map((m) => `<div class="tt-row tt-muted"><span class="tt-label">${esc(m.name)}</span><span class="tt-val">${fmtTokens(m.total)}</span></div>`)
+          .map((m) => `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot" style="background:${modelColor(m.name)}"></i>${esc(m.name)}</span><span class="tt-val">${fmtTokens(m.total)}</span></div>`)
           .join('')}${more ? `<div class="tt-row tt-muted"><span class="tt-label">… and ${more} more</span></div>` : ''}</div>`;
       }
     }
@@ -1034,20 +1093,24 @@
     }
 
     // Stack bars by provider (largest first at the bottom), one colour per
-    // provider, stable across the chart. A single selected provider is one
-    // segment in its own colour.
-    const providerTotals = new Map();
+    // provider, stable across the chart. With one provider selected, stack
+    // by model instead (same largest-first order, stable model colours).
+    const modelMode = state.selectedProvider !== 'all'
+      && points.some((p) => (p.models || []).some((m) => num(m.total) > 0));
+    const stackTotals = new Map();
     for (const p of points) {
-      for (const item of p.providers || []) {
-        if (num(item.total) > 0) providerTotals.set(item.name, (providerTotals.get(item.name) || 0) + num(item.total));
+      for (const item of (modelMode ? p.models : p.providers) || []) {
+        if (num(item.total) > 0) stackTotals.set(item.name, (stackTotals.get(item.name) || 0) + num(item.total));
       }
     }
-    const providerOrder = [...providerTotals.entries()]
+    const stackOrder = [...stackTotals.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([name]) => name);
+    const colorOf = modelMode ? modelColor : providerColor;
+    const colorClassOf = modelMode ? modelColorClass : providerColorClass;
     if (els.chartLegend) {
-      els.chartLegend.innerHTML = providerOrder
-        .map((name) => `<span class="legend-item"><i class="dot" style="background:${providerColor(name)}"></i>${esc(name)}</span>`)
+      els.chartLegend.innerHTML = stackOrder
+        .map((name) => `<span class="legend-item"><i class="dot" style="background:${colorOf(name)}"></i>${esc(name)}</span>`)
         .join('');
     }
 
@@ -1058,15 +1121,15 @@
       const barH = (p.total / maxVal) * plotH;
       let acc = 0;
       const segs = [];
-      const byName = new Map((p.providers || []).map((item) => [item.name, num(item.total)]));
-      const present = providerOrder.filter((name) => (byName.get(name) || 0) > 0);
+      const byName = new Map(((modelMode ? p.models : p.providers) || []).map((item) => [item.name, num(item.total)]));
+      const present = stackOrder.filter((name) => (byName.get(name) || 0) > 0);
       const presentSum = present.reduce((sum, name) => sum + byName.get(name), 0);
       if (presentSum > 0) {
         for (const name of present) {
           const h = (byName.get(name) / presentSum) * barH;
           const y = M.t + plotH - acc - h;
           const hh = Math.max(h, 0.8);
-          segs.push(`<rect class="bar-seg ${providerColorClass(name)}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+          segs.push(`<rect class="bar-seg ${colorClassOf(name)}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
           acc += h;
         }
       } else if (p.total > 0) {
@@ -1713,6 +1776,7 @@
       if (!Array.isArray(body.days)) throw new Error('unexpected server response');
       state.data = body;
       initProviders();
+      initModels();
       renderProviders();
       renderAll();
       if (body.stale && body.error) {

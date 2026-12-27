@@ -49,7 +49,11 @@ packages. Only `ccusage` is an external runtime dependency.
   interpolated.
 - The same rows produce:
   - `hourly`: per local day/provider hourly `input`, `output`, `cacheRead`,
-    `cacheWrite`, `requests` arrays for every day with timestamps;
+    `cacheWrite`, `requests` arrays plus per-model hourly buckets (same
+    categories) for every day with timestamps; model names are normalized
+    by stripping client markers (`[pi] ` prefix, `:pi`/`:Thinking` suffixes)
+    and grouping case-insensitively — presentation only, attribution still
+    matches raw names;
   - `rhythm`: per provider all-time weekday (Monday = 0) x local hour arrays
     of `tokens` (input + output) and `requests`.
 - Hourly views (Today, 7 days, short custom ranges) fall back to daily bars

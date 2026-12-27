@@ -82,7 +82,10 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   ~99% of volume) and cache writes, matching the metric cards and tooltips.
   Bars are stacked by provider, each segment covering that provider's
   input + output + cache read + cache write, with a legend under the chart
-  title; a single selected provider is one segment in its own colour. The
+  title; with one provider selected, bars stack by model instead (same
+  largest-first order, stable model colours, legend shows models). Model
+  names are shown without client markers (`[pi] `, `:pi`, `:Thinking`) so
+  the same model via different clients is one segment. The
   chart follows the selected top card or calendar pick: Today and
   a single custom day are 24 hourly bars, 7 days and custom ranges up to 7
   days are 42 or fewer four-hour buckets, and 30 days, all time and longer
@@ -166,8 +169,9 @@ accepted.
   fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`) and the pi
   lookup reads only provider/model/timestamp/usage fields from session files;
   their results are merged with the ccusage snapshot in memory. They return
-  provider/model day totals, per-day hourly buckets for every day with
-  timestamps (hourly/4-hour charts and 7d/30d Rhythm) and all-time weekday/hour
+  provider/model day totals, per-day hourly buckets (provider and per-model)
+  for every day with timestamps (hourly/4-hour charts and 7d/30d Rhythm) and
+  all-time weekday/hour
   aggregates; message text is never stored, returned, or logged. ccusage itself maintains a fixed
   pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in
   place).

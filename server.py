@@ -392,6 +392,31 @@ def opencode_db_path():
     return base / "opencode.db"
 
 
+def normalize_model_key(name):
+    """Presentation key for a model name, stripped of client markers only.
+
+    Clients add their own markers to model names (`[pi] ` prefix, `:pi` /
+    `:Thinking` suffixes); the underlying alias stays the user's. This is
+    generic (no alias list), so `[pi] qwen`, `qwen:pi` and `Qwen` group
+    together while genuinely different aliases stay separate. Attribution
+    still matches on raw names; this is used only for display and stacking.
+    Returns (display, key): display keeps the original spelling minus
+    markers, key is the lowercased display.
+    """
+    display = str(name or "unknown").strip()
+    if display.lower().startswith("[pi] "):
+        display = display[5:].lstrip()
+    while True:
+        lowered = display.lower()
+        if lowered.endswith(":pi") or lowered.endswith(":thinking"):
+            display = display[
+                : -len(":pi") if lowered.endswith(":pi") else -len(":thinking")
+            ].rstrip()
+        else:
+            break
+    return display or "unknown", (display or "unknown").lower()
+
+
 def record_provider_usage(store, provider, model, local, values):
     """Accumulate one request into days/rhythm/hourly by provider."""
     usage, rhythm, hourly = store["days"], store["rhythm"], store["hourly"]
@@ -438,6 +463,25 @@ def record_provider_usage(store, provider, model, local, values):
     hour_entry["cacheRead"][local.hour] += values[2]
     hour_entry["cacheWrite"][local.hour] += values[3]
     hour_entry["requests"][local.hour] += 1
+    # per-model hourly buckets for the single-provider chart stack
+    display, key = normalize_model_key(model)
+    models = hour_entry.setdefault("models", {})
+    model_entry = models.get(key)
+    if model_entry is None:
+        model_entry = {
+            "name": display,
+            "input": [0] * 24,
+            "output": [0] * 24,
+            "cacheRead": [0] * 24,
+            "cacheWrite": [0] * 24,
+            "requests": [0] * 24,
+        }
+        models[key] = model_entry
+    model_entry["input"][local.hour] += values[0]
+    model_entry["output"][local.hour] += values[1]
+    model_entry["cacheRead"][local.hour] += values[2]
+    model_entry["cacheWrite"][local.hour] += values[3]
+    model_entry["requests"][local.hour] += 1
 
 
 def empty_provider_store():
@@ -618,6 +662,23 @@ def merge_provider_stores(base, extra):
                 for i, value in enumerate(entry.get(key) or []):
                     if i < len(current[key]):
                         current[key][i] += as_int(value)
+            for key, model_entry in (entry.get("models") or {}).items():
+                current_models = current.setdefault("models", {})
+                target = current_models.get(key)
+                if target is None:
+                    target = {
+                        "name": model_entry.get("name") or key,
+                        "input": [0] * 24,
+                        "output": [0] * 24,
+                        "cacheRead": [0] * 24,
+                        "cacheWrite": [0] * 24,
+                        "requests": [0] * 24,
+                    }
+                    current_models[key] = target
+                for k in ("input", "output", "cacheRead", "cacheWrite", "requests"):
+                    for i, value in enumerate(model_entry.get(k) or []):
+                        if i < len(target[k]):
+                            target[k][i] += as_int(value)
     return base
 
 
@@ -886,6 +947,31 @@ def build_providers_for_day(
                 current[key] += item.get(key, 0)
             current["cost"] += as_float(item.get("cost"))
             current["models"].extend(item.get("models") or [])
+    # group each provider's models by normalized key so the same model seen
+    # via different clients (or marker suffixes) is one entry for display
+    for item in merged:
+        by_key = {}
+        for model in item.get("models") or []:
+            display, key = normalize_model_key(model.get("name"))
+            current = by_key.get(key)
+            if current is None:
+                current = {
+                    "name": display,
+                    "input": 0,
+                    "output": 0,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "cost": 0.0,
+                    "missingPricing": bool(model.get("missingPricing")),
+                }
+                by_key[key] = current
+            for k in ("input", "output", "cacheRead", "cacheWrite"):
+                current[k] += as_int(model.get(k))
+            current["cost"] += as_float(model.get("cost"))
+            current["missingPricing"] = current["missingPricing"] or bool(
+                model.get("missingPricing")
+            )
+        item["models"] = list(by_key.values())
     return merged
 
 
