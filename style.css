@@ -1172,14 +1172,19 @@ h1 {
   gap: 14px;
 }
 
+/* block (not flex) so long names get a real ellipsis instead of a
+   hard clip; the dot keeps its 5px gap via margin */
 .tt-row .tt-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: block;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.tt-row .tt-label .dot {
+  margin-right: 5px;
+  vertical-align: middle;
 }
 
 .tt-row .tt-val {
