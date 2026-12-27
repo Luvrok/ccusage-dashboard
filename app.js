@@ -27,6 +27,7 @@
     providers: [],
     providerIndex: new Map(),
     modelIndex: new Map(),
+    modelNames: new Map(),
     selectedProvider: 'all',
     selectedWindow: 'month',
     customRange: null,
@@ -299,20 +300,30 @@
   }
 
   // Stable model index per snapshot (all-time category totals, keyed by
-  // lowercased display name so daily and hourly spellings agree).
+  // lowercased display name so daily and hourly spellings agree). Daily
+  // slices are authoritative; hourly models are only added for days outside
+  // the daily list so totals are not double counted.
   function initModels() {
     const totals = new Map();
+    const spellings = new Map();
     const add = (name, value) => {
       const key = String(name || '').toLowerCase();
       if (!key) return;
       totals.set(key, (totals.get(key) || 0) + num(value));
+      const counts = spellings.get(key) || new Map();
+      const label = String(name);
+      counts.set(label, (counts.get(label) || 0) + num(value));
+      spellings.set(key, counts);
     };
+    const dailyDays = new Set();
     for (const day of state.data.days) {
+      dailyDays.add(day.date);
       for (const provider of day.providers || []) {
         for (const m of provider.models || []) add(m.name, num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite));
       }
     }
-    for (const dayEntry of Object.values(state.data.hourly || {})) {
+    for (const [date, dayEntry] of Object.entries(state.data.hourly || {})) {
+      if (dailyDays.has(date)) continue;
       for (const entry of Object.values(dayEntry || {})) {
         for (const m of Object.values(entry.models || {})) {
           add(m.name, (m.input || []).reduce((s, v) => s + num(v), 0) + (m.output || []).reduce((s, v) => s + num(v), 0)
@@ -322,6 +333,16 @@
     }
     const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     state.modelIndex = new Map(ordered.map(([name], i) => [name, i]));
+    state.modelNames = new Map();
+    for (const [key, counts] of spellings.entries()) {
+      const [label] = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+      state.modelNames.set(key, label);
+    }
+  }
+
+  function modelDisplayName(name) {
+    const raw = String(name || '');
+    return state.modelNames.get(raw.toLowerCase()) || raw;
   }
 
   function modelColorIndex(name) {
@@ -834,7 +855,7 @@
             mt += num(m.input && m.input[h]) + num(m.output && m.output[h])
               + num(m.cacheRead && m.cacheRead[h]) + num(m.cacheWrite && m.cacheWrite[h]);
           }
-          if (mt > 0) models.push({ name: m.name, total: mt });
+          if (mt > 0) models.push({ name: modelDisplayName(m.name), total: mt });
         }
       }
     }
@@ -876,7 +897,7 @@
             : num(item.total),
           cost: num(item.cost),
           models: (item.models || []).map((m) => ({
-            name: m.name,
+            name: modelDisplayName(m.name),
             total: num(m.input) + num(m.output) + num(m.cacheRead) + num(m.cacheWrite),
           })),
         }))

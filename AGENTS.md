@@ -104,9 +104,12 @@ packages. Only `ccusage` is an external runtime dependency.
   chart bar height and 7-day average include total tokens (cache read/write);
   bars are stacked by provider, each segment covering that provider's
   input + output + cache read + cache write (so segments sum to the bar
-  height), ordered largest-first with a legend; a single selected provider is
-  one segment. Meters, heatmap colors and Insights still exclude cache. Cache
-  remains in hover tooltips (both cache rows always shown, even when zero).
+  height), ordered largest-first with a legend; with one provider selected,
+  bars stack by model instead (normalized names grouped case-insensitively,
+  stable model colours, legend shows models), falling back to one
+  provider-coloured segment when a bar has no model data. Meters, heatmap
+  colors and Insights still exclude cache. Cache remains in hover tooltips
+  (both cache rows always shown, even when zero).
 - Provider filter has `all` plus service-provider buckets (legacy UUID provider
   IDs collapse to `legacy`). When `all` is selected, provider breakdowns are
   shown where the data supports them.

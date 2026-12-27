@@ -404,14 +404,14 @@ def normalize_model_key(name):
     markers, key is the lowercased display.
     """
     display = str(name or "unknown").strip()
-    if display.lower().startswith("[pi] "):
-        display = display[5:].lstrip()
     while True:
         lowered = display.lower()
-        if lowered.endswith(":pi") or lowered.endswith(":thinking"):
-            display = display[
-                : -len(":pi") if lowered.endswith(":pi") else -len(":thinking")
-            ].rstrip()
+        if lowered == "[pi]" or lowered.startswith("[pi] "):
+            display = display[4:].lstrip()
+        elif lowered.endswith(":pi"):
+            display = display[:-3].rstrip()
+        elif lowered.endswith(":thinking"):
+            display = display[:-9].rstrip()
         else:
             break
     return display or "unknown", (display or "unknown").lower()

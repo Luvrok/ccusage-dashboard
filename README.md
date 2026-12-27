@@ -92,7 +92,8 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   custom ranges are daily bars with a 7-day rolling average line. The hover
   tooltip still shows input, output, cache read, cache write, total tokens,
   requests (hourly), cost (daily) and the provider breakdown in each
-  provider's stable colour. Hourly buckets come from OpenCode and
+  provider's stable colour; with one provider selected it also lists the
+  bar's models in their stable colours. Hourly buckets come from OpenCode and
   pi timestamps; days without hourly data fall back to daily bars and say so
   in the subtitle.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
