@@ -26,8 +26,9 @@ Edit `docker-compose.yml` if your config lives elsewhere:
   (read-only, for the provider filter) by the dashboard itself. The mount must
   be readable by the container user; keep `:ro`.
 - Local providers (`llama-swap`, `rustingstrata`, any loopback endpoint) are
-  cost 0 / "no price". Detection reads OpenCode's config; in Docker either
-  mount it or set `LOCAL_PROVIDERS`:
+  cost 0 / "no price". Detection reads OpenCode's config and pi's
+  `models.json` (both come from the mounts above); in Docker either mount
+  them or set `LOCAL_PROVIDERS`:
   ```yaml
   environment:
     LOCAL_PROVIDERS: "llama-swap,rustingstrata"
@@ -221,17 +222,16 @@ Firewall the app port itself; only 80/443 of the proxy should be public.
   providers detected as local from OpenCode config (loopback `baseURL` or
   `(local)` in the name). If the config is not readable (Docker, other user),
   pass `--local-providers llama-swap,rustingstrata` or set `LOCAL_PROVIDERS`.
-- **Rhythm panel is empty for `pi`**: it and the hourly/4-hour chart views use
-  hourly timestamps from OpenCode's database, which pi sessions do not expose
-  here. Heatmap, cards, daily chart and models still include pi; selecting
-  Today, 7 days or a custom short date range with `pi` falls back to daily
-  chart bars. Selecting an OpenCode provider fills Rhythm and hourly chart
-  detail. Custom days before OpenCode's recorded timestamps also fall back to
-  daily bars with a subtitle note.
-- **Provider list only shows `opencode` and `pi`**: the OpenCode database was
-  not readable (or the schema is new), so the dashboard fell back to the
-  ccusage agent split. Check that `OPENCODE_DATA_DIR` points to the directory
-  containing `opencode.db` and that the service user can read it (use
+- **Rhythm panel is empty / hourly chart falls back to daily bars**: hourly
+  detail comes from OpenCode's database and pi's session timestamps. If neither
+  source is readable for the selected period, Rhythm is empty and Today, 7 days
+  or a custom short range show daily bars with a subtitle note. Check that
+  `OPENCODE_DATA_DIR` and `PI_AGENT_DIR` point at readable data (see above).
+- **Provider list only shows `unknown`**: neither attribution source was
+  readable, so usage could not be split by provider. Check that
+  `OPENCODE_DATA_DIR` points to the directory containing `opencode.db` and
+  `PI_AGENT_DIR` to the pi agent directory, and that the service user can read
+  them (use
   `--userns=keep-id` for rootless Podman). You can override the exact file with
   `OPENCODE_DB=/path/to/opencode.db`.
 - **Cost is missing for some models**: local models have no LiteLLM price.

@@ -6,9 +6,11 @@ The page fetches /api/usage; the server runs ccusage at most once per TTL
 nothing to disk. ccusage itself maintains a fixed pricing cache under
 ~/.cache/ccusage (two files, rewritten in place).
 
-The only extra read is OpenCode's local SQLite database, opened read-only
-with fixed SQL, to split OpenCode usage by provider. If it is unavailable the
-provider filter falls back to the ccusage agent split.
+The only extra reads are OpenCode's local SQLite database, opened read-only
+with fixed SQL, and pi-agent session files, read field-by-field (provider,
+model, timestamp and usage only, never message text), to split OpenCode and
+pi usage by the service provider behind each request. If those sources are
+unavailable the provider filter falls back to an "unknown" bucket.
 
 Security model: read-only GET/HEAD server, fixed static file allowlist, fixed
 ccusage argv without a shell, fixed read-only OpenCode query, in-memory TTL
@@ -48,7 +50,9 @@ CSP = (
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I
+)
 
 OPENCODE_QUERY = """
 SELECT
@@ -201,6 +205,52 @@ def opencode_config_paths():
     ]
 
 
+def pi_agent_dirs():
+    """pi-agent directories from PI_AGENT_DIR (comma-separated) or ~/.pi/agent.
+
+    PI_AGENT_DIR may point at an agent directory or at its sessions store;
+    normalize to the agent directory when the parent holds models.json.
+    """
+    raw = os.environ.get("PI_AGENT_DIR", "")
+    entries = [item.strip() for item in raw.split(",") if item.strip()] or [None]
+    dirs = []
+    for entry in entries:
+        path = Path(entry).expanduser() if entry else Path.home() / ".pi" / "agent"
+        if (
+            not (path / "models.json").is_file()
+            and (path.parent / "models.json").is_file()
+        ):
+            path = path.parent
+        if path not in dirs:
+            dirs.append(path)
+    return dirs
+
+
+def pi_models_paths():
+    return [directory / "models.json" for directory in pi_agent_dirs()]
+
+
+def pi_sessions_roots():
+    """Sessions stores to scan: <agent>/sessions, or a sessions store itself.
+
+    Never recursively scan an agent directory when its sessions store is
+    missing: that would walk unrelated content (npm/, skills, ...). A path
+    whose basename is "sessions" is treated as a sessions store directly.
+    """
+    roots = []
+    for directory in pi_agent_dirs():
+        sessions = directory / "sessions"
+        if sessions.is_dir():
+            root = sessions
+        elif directory.name == "sessions" and directory.is_dir():
+            root = directory
+        else:
+            continue
+        if root not in roots:
+            roots.append(root)
+    return roots
+
+
 def is_local_base_url(value):
     if not isinstance(value, str) or not value.strip():
         return False
@@ -260,12 +310,51 @@ def detect_local_providers(extra=None):
                         or url
                     )
             if not url:
-                url = entry.get("baseURL") or entry.get("baseUrl") or entry.get("base_url")
+                url = (
+                    entry.get("baseURL")
+                    or entry.get("baseUrl")
+                    or entry.get("base_url")
+                )
             name = entry.get("name")
             is_local = is_local_base_url(url) or (
                 isinstance(name, str) and "(local)" in name.lower()
             )
             if is_local:
+                names.add(clean_label(provider_id, limit=100))
+
+    for path in pi_models_paths():
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        providers = data.get("providers") if isinstance(data, dict) else None
+        if not isinstance(providers, dict):
+            continue
+        for provider_id, entry in providers.items():
+            if not isinstance(entry, dict):
+                continue
+            url = None
+            for key in ("settings", "options"):
+                container = entry.get(key)
+                if isinstance(container, dict):
+                    url = (
+                        container.get("baseURL")
+                        or container.get("baseUrl")
+                        or container.get("base_url")
+                        or url
+                    )
+            if not url:
+                url = (
+                    entry.get("baseURL")
+                    or entry.get("baseUrl")
+                    or entry.get("base_url")
+                )
+            name = entry.get("name")
+            if is_local_base_url(url) or (
+                isinstance(name, str) and "(local)" in name.lower()
+            ):
                 names.add(clean_label(provider_id, limit=100))
     return names
 
@@ -296,6 +385,58 @@ def opencode_db_path():
     return base / "opencode.db"
 
 
+def record_provider_usage(store, provider, model, local, values):
+    """Accumulate one request into days/rhythm/hourly by provider."""
+    usage, rhythm, hourly = store["days"], store["rhythm"], store["hourly"]
+    day = local.strftime("%Y-%m-%d")
+    pid = provider_label(provider)
+    model_map = usage.setdefault(day, {}).setdefault(
+        clean_label(model or "unknown"), {}
+    )
+    current = model_map.get(pid)
+    if current is None:
+        model_map[pid] = {
+            "input": values[0],
+            "output": values[1],
+            "cacheRead": values[2],
+            "cacheWrite": values[3],
+            "reasoning": values[4],
+        }
+    else:
+        for key, value in zip(
+            ("input", "output", "cacheRead", "cacheWrite", "reasoning"), values
+        ):
+            current[key] += value
+
+    rhythm_entry = rhythm.get(pid)
+    if rhythm_entry is None:
+        rhythm_entry = {"tokens": [0] * 168, "requests": [0] * 168}
+        rhythm[pid] = rhythm_entry
+    index = local.weekday() * 24 + local.hour
+    rhythm_entry["tokens"][index] += values[0] + values[1]
+    rhythm_entry["requests"][index] += 1
+
+    hour_entry = hourly.setdefault(day, {}).get(pid)
+    if hour_entry is None:
+        hour_entry = {
+            "input": [0] * 24,
+            "output": [0] * 24,
+            "cacheRead": [0] * 24,
+            "cacheWrite": [0] * 24,
+            "requests": [0] * 24,
+        }
+        hourly.setdefault(day, {})[pid] = hour_entry
+    hour_entry["input"][local.hour] += values[0]
+    hour_entry["output"][local.hour] += values[1]
+    hour_entry["cacheRead"][local.hour] += values[2]
+    hour_entry["cacheWrite"][local.hour] += values[3]
+    hour_entry["requests"][local.hour] += 1
+
+
+def empty_provider_store():
+    return {"days": {}, "rhythm": {}, "hourly": {}}
+
+
 def load_opencode_provider_usage():
     """Read OpenCode's SQLite database read-only for provider attribution.
 
@@ -324,9 +465,7 @@ def load_opencode_provider_usage():
     finally:
         con.close()
 
-    usage = {}
-    rhythm = {}
-    hourly = {}
+    store = empty_provider_store()
     for provider, model, created, inp, out, reasoning, cache_read, cache_write in rows:
         try:
             created = int(created)
@@ -347,50 +486,129 @@ def load_opencode_provider_usage():
         )
         if not any(values):
             continue
-        day = local.strftime("%Y-%m-%d")
-        pid = provider_label(provider)
-        model_map = usage.setdefault(day, {}).setdefault(clean_label(model or "unknown"), {})
-        current = model_map.get(pid)
-        if current is None:
-            model_map[pid] = {
-                "input": values[0],
-                "output": values[1],
-                "cacheRead": values[2],
-                "cacheWrite": values[3],
-                "reasoning": values[4],
-            }
-        else:
-            for key, value in zip(
-                ("input", "output", "cacheRead", "cacheWrite", "reasoning"), values
-            ):
-                current[key] += value
+        record_provider_usage(store, provider, model, local, values)
+    return store
 
-        rhythm_entry = rhythm.get(pid)
-        if rhythm_entry is None:
-            rhythm_entry = {"tokens": [0] * 168, "requests": [0] * 168}
-            rhythm[pid] = rhythm_entry
-        hour = local.hour
-        index = local.weekday() * 24 + hour
-        rhythm_entry["tokens"][index] += values[0] + values[1]
-        rhythm_entry["requests"][index] += 1
 
-        day_hourly = hourly.setdefault(day, {})
-        hour_entry = day_hourly.get(pid)
-        if hour_entry is None:
-            hour_entry = {
-                "input": [0] * 24,
-                "output": [0] * 24,
-                "cacheRead": [0] * 24,
-                "cacheWrite": [0] * 24,
-                "requests": [0] * 24,
-            }
-            day_hourly[pid] = hour_entry
-        hour_entry["input"][hour] += values[0]
-        hour_entry["output"][hour] += values[1]
-        hour_entry["cacheRead"][hour] += values[2]
-        hour_entry["cacheWrite"][hour] += values[3]
-        hour_entry["requests"][hour] += 1
-    return {"days": usage, "rhythm": rhythm, "hourly": hourly}
+def load_pi_provider_usage():
+    """Read pi-agent session files read-only for provider attribution.
+
+    Only assistant messages' provider, model, timestamp and usage numbers are
+    used; message text is never read into the snapshot. Models are keyed as
+    ccusage names it ("[pi] <model>") so they match pi's modelBreakdowns.
+    Returns the same store shape as load_opencode_provider_usage, or None
+    when no sessions store is readable.
+    """
+    roots = pi_sessions_roots()
+    if not roots:
+        return None
+    store = empty_provider_store()
+    found = False
+    for root in roots:
+        try:
+            files = sorted(root.rglob("*.jsonl"))
+        except OSError:
+            continue
+        for path in files:
+            try:
+                handle = path.open(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            with handle:
+                try:
+                    for line in handle:
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        if not isinstance(entry, dict) or entry.get("type") != "message":
+                            continue
+                        message = entry.get("message")
+                        if (
+                            not isinstance(message, dict)
+                            or message.get("role") != "assistant"
+                        ):
+                            continue
+                        usage = message.get("usage")
+                        if not isinstance(usage, dict):
+                            continue
+                        values = (
+                            as_int(usage.get("input")),
+                            as_int(usage.get("output")),
+                            as_int(usage.get("cacheRead")),
+                            as_int(usage.get("cacheWrite")),
+                            as_int(usage.get("reasoning")),
+                        )
+                        if not any(values):
+                            continue
+                        # Prefer the entry (completion) timestamp: ccusage buckets
+                        # pi usage by it, so hourly/daily day boundaries agree.
+                        # Fall back to the message (request start) timestamp.
+                        local = None
+                        try:
+                            local = dt.datetime.fromisoformat(
+                                str(entry.get("timestamp") or "").replace("Z", "+00:00")
+                            ).astimezone()
+                        except ValueError:
+                            pass
+                        if local is None:
+                            try:
+                                stamp = int(message.get("timestamp"))
+                            except (TypeError, ValueError):
+                                continue
+                            if stamp <= 1_000_000_000_000:
+                                continue
+                            try:
+                                local = dt.datetime.fromtimestamp(stamp / 1000.0)
+                            except (OverflowError, OSError, ValueError):
+                                continue
+                        found = True
+                        record_provider_usage(
+                            store,
+                            message.get("provider"),
+                            "[pi] " + str(message.get("model") or "unknown"),
+                            local,
+                            values,
+                        )
+                except OSError:
+                    # file vanished or became unreadable mid-read: skip it
+                    continue
+    return store if found else None
+
+
+def merge_provider_stores(base, extra):
+    """Merge rhythm/hourly of two provider stores (days stay separate)."""
+    if not extra:
+        return base
+    for provider, entry in (extra.get("rhythm") or {}).items():
+        current = base.setdefault("rhythm", {}).setdefault(
+            provider, {"tokens": [0] * 168, "requests": [0] * 168}
+        )
+        for key in ("tokens", "requests"):
+            for i, value in enumerate(entry.get(key) or []):
+                if i < len(current[key]):
+                    current[key][i] += as_int(value)
+    for day, providers in (extra.get("hourly") or {}).items():
+        for provider, entry in providers.items():
+            current = (
+                base.setdefault("hourly", {})
+                .setdefault(day, {})
+                .setdefault(
+                    provider,
+                    {
+                        "input": [0] * 24,
+                        "output": [0] * 24,
+                        "cacheRead": [0] * 24,
+                        "cacheWrite": [0] * 24,
+                        "requests": [0] * 24,
+                    },
+                )
+            )
+            for key in ("input", "output", "cacheRead", "cacheWrite", "requests"):
+                for i, value in enumerate(entry.get(key) or []):
+                    if i < len(current[key]):
+                        current[key][i] += as_int(value)
+    return base
 
 
 def allocate_int(total, weights):
@@ -429,13 +647,15 @@ def provider_from_agent(agent):
     }
 
 
-def attribute_opencode(agent, db_day, local_providers=None):
-    """Split one ccusage OpenCode day across OpenCode providers.
+def attribute_by_db(agent, db_day, local_providers=None):
+    """Split one ccusage agent day across the providers behind its models.
 
-    ccusage does not expose providerID, so the per-provider shares come from
-    OpenCode's own database and are scaled to the ccusage model/category
-    totals for the same local day. That keeps provider-filtered sums equal to
-    the ccusage totals while preserving the provider distribution.
+    ccusage only exposes the client (opencode, pi, ...), so the per-provider
+    shares come from the client's own records (OpenCode's database or pi's
+    session files) and are scaled to the ccusage model/category totals for
+    the same local day. That keeps provider-filtered sums equal to the
+    ccusage totals while preserving the provider distribution. Models with no
+    provider record go to an "unknown" slice.
 
     Local providers (loopback endpoints) never get a cost: their model share is
     marked unpriced, and if a model is served only locally its ccusage cost is
@@ -481,7 +701,9 @@ def attribute_opencode(agent, db_day, local_providers=None):
         if not active or not any(
             model[key] > 0 for key in ("input", "output", "cacheRead", "cacheWrite")
         ):
-            if any(model[key] > 0 for key in ("input", "output", "cacheRead", "cacheWrite")):
+            if any(
+                model[key] > 0 for key in ("input", "output", "cacheRead", "cacheWrite")
+            ):
                 target = slice_for("unknown")
                 entry = {
                     "name": model_name,
@@ -538,9 +760,9 @@ def attribute_opencode(agent, db_day, local_providers=None):
                 for provider in paid_active:
                     costs[provider] = model["cost"] * weights[provider] / weight_sum
             else:
-                removed_costs[model_name] = removed_costs.get(model_name, 0.0) + model[
-                    "cost"
-                ]
+                removed_costs[model_name] = (
+                    removed_costs.get(model_name, 0.0) + model["cost"]
+                )
 
         for provider in active:
             allocated_tokens = {
@@ -586,12 +808,39 @@ def attribute_opencode(agent, db_day, local_providers=None):
     return list(slices.values()), removed_costs
 
 
-def build_providers_for_day(day, db_day, local_providers=None):
+def build_providers_for_day(
+    day, opencode_db_day=None, pi_db_day=None, local_providers=None
+):
+    """Split every agent of one day into service-provider slices.
+
+    opencode and pi are clients, not providers: their days are split by the
+    provider behind each model. Any agent without provider records (or any
+    model with none) lands in a single merged "unknown" slice.
+    """
     agents = day.get("agents") or []
     providers = []
-    opencode_agent = next((a for a in agents if a["name"] == "opencode"), None)
-    if opencode_agent is not None:
-        attributed = attribute_opencode(opencode_agent, db_day, local_providers)
+    unknown = None
+
+    def add_unknown(agent):
+        nonlocal unknown
+        if unknown is None:
+            unknown = provider_from_agent(agent)
+            unknown["name"] = "unknown"
+        else:
+            for key in ("total", "input", "output", "cacheRead", "cacheWrite", "cost"):
+                unknown[key] += (
+                    agent.get(key, 0) if key != "cost" else as_float(agent.get(key))
+                )
+            unknown["models"].extend(dict(model) for model in agent.get("models") or [])
+
+    for agent in agents:
+        if agent["name"] == "opencode":
+            db_day = opencode_db_day
+        elif agent["name"] == "pi":
+            db_day = pi_db_day
+        else:
+            db_day = None
+        attributed = attribute_by_db(agent, db_day, local_providers) if db_day else None
         if attributed:
             attributed_slices, removed_costs = attributed
             providers.extend(attributed_slices)
@@ -608,25 +857,41 @@ def build_providers_for_day(day, db_day, local_providers=None):
                     removed_sum += amount
                 day["cost"] = max(0.0, as_float(day.get("cost")) - removed_sum)
         else:
-            providers.append(provider_from_agent(opencode_agent))
-    for agent in agents:
-        if agent["name"] == "opencode":
-            continue
-        providers.append(provider_from_agent(agent))
-    return providers
+            add_unknown(agent)
+    if unknown is not None:
+        providers.append(unknown)
+    # the same provider can serve several clients on one day; merge those
+    # slices so the filter and chart stacks see one entry per provider
+    merged = []
+    by_name = {}
+    for item in providers:
+        current = by_name.get(item["name"])
+        if current is None:
+            current = dict(item)
+            current["models"] = list(item.get("models") or [])
+            by_name[item["name"]] = current
+            merged.append(current)
+        else:
+            for key in ("total", "input", "output", "cacheRead", "cacheWrite"):
+                current[key] += item.get(key, 0)
+            current["cost"] += as_float(item.get("cost"))
+            current["models"].extend(item.get("models") or [])
+    return merged
 
 
 def build_snapshot(raw, today, extra_local_providers=None):
     local_providers = detect_local_providers(extra_local_providers)
-    db_data = load_opencode_provider_usage() or {}
+    db_data = load_opencode_provider_usage() or empty_provider_store()
+    pi_data = load_pi_provider_usage() or empty_provider_store()
+    merged = merge_provider_stores(db_data, pi_data)
     db_usage = db_data.get("days") or {}
-    rhythm = db_data.get("rhythm") or {}
-    db_hourly = db_data.get("hourly") or {}
-    # keep hourly buckets for every day OpenCode has timestamps so the
-    # calendar picker can open any recorded day/hour
+    pi_usage = pi_data.get("days") or {}
+    rhythm = merged.get("rhythm") or {}
+    # keep hourly buckets for every day with timestamps (OpenCode or pi) so
+    # the calendar picker can open any recorded day/hour
     hourly = {
         day: providers
-        for day, providers in db_hourly.items()
+        for day, providers in (merged.get("hourly") or {}).items()
         if isinstance(day, str)
     }
     days = []
@@ -639,7 +904,7 @@ def build_snapshot(raw, today, extra_local_providers=None):
         day = compact_day(row)
         day["date"] = period
         day["providers"] = build_providers_for_day(
-            day, db_usage.get(period), local_providers
+            day, db_usage.get(period), pi_usage.get(period), local_providers
         )
         day.pop("agents", None)
         days.append(day)
@@ -774,7 +1039,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy", CSP)
@@ -837,7 +1104,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         line = fmt % args
         line = CONTROL_RE.sub("?", line)[:300]
-        sys.stderr.write("[ccusage-dashboard] %s %s\n" % (self.log_date_time_string(), line))
+        sys.stderr.write(
+            "[ccusage-dashboard] %s %s\n" % (self.log_date_time_string(), line)
+        )
 
 
 def env_default(name, fallback):
@@ -869,7 +1138,11 @@ def main():
         default=env_default("LOCAL_PROVIDERS", ""),
         help="comma-separated provider IDs treated as local/free, in addition to OpenCode config loopback providers",
     )
-    parser.add_argument("--app-dir", default=str(Path(__file__).resolve().parent), help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--app-dir",
+        default=str(Path(__file__).resolve().parent),
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args()
 
     host = args.host.strip().lower()

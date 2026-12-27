@@ -67,25 +67,29 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   and end day (even across months). A custom day shows hourly bars, 2–7 days
   show 4-hour buckets, and longer ranges show daily bars with the 7-day
   average. Models and the model dialog follow the selected day/range; clicking
-  a top card clears the custom selection. Days before OpenCode hourly coverage
+  a top card clears the custom selection. Days without hourly coverage
   fall back to daily bars with a subtitle note.
-- **Provider filter**: `All providers`, individual OpenCode providers such as
-  `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`, `openrouter`,
-  `google`, plus `pi`. ccusage itself only exposes per-agent usage
-  (`opencode`, `pi`), so the server reads OpenCode's local SQLite database
-  read-only to attribute OpenCode usage to its `providerID`, scaled to the
-  ccusage totals for each day and model. If the database is unavailable the
-  filter falls back to the agent-level split (`opencode`, `pi`).
+- **Provider filter**: `All providers` plus the service providers behind the
+  requests, such as `opencode-go`, `opencode`, `llama-swap`, `rustingstrata`,
+  `openrouter` and `google`. A provider is who serves the request, not the
+  client: `opencode` and `pi` are clients, and the same provider (for example
+  `llama-swap`) merges across both. ccusage itself only exposes per-agent
+  usage (`opencode`, `pi`), so the server reads OpenCode's local SQLite
+  database and pi's session files read-only to attribute each agent's usage to
+  its `providerID`, scaled to the ccusage totals for each day and model. Usage
+  with no provider record lands in an `unknown` bucket.
 - **A chart sized by total tokens**: bar heights include cache reads (often
   ~99% of volume) and cache writes, matching the metric cards and tooltips.
-  Cache is not drawn as a separate segment; the bar fill shows only the
-  input / output split. The chart follows the selected top card or calendar pick: Today and
+  Bars are stacked by provider, each segment covering that provider's
+  input + output + cache read + cache write, with a legend under the chart
+  title; a single selected provider is one segment in its own colour. The
+  chart follows the selected top card or calendar pick: Today and
   a single custom day are 24 hourly bars, 7 days and custom ranges up to 7
   days are 42 or fewer four-hour buckets, and 30 days, all time and longer
   custom ranges are daily bars with a 7-day rolling average line. The hover
-  tooltip still shows cache read, cache write, total tokens, requests (hourly)
-  and cost (daily). Hourly buckets come from OpenCode timestamps; providers or
-  days without hourly data (such as `pi`) fall back to daily bars and say so
+  tooltip still shows input, output, cache read, cache write, total tokens,
+  requests (hourly) and cost (daily). Hourly buckets come from OpenCode and
+  pi timestamps; days without hourly data fall back to daily bars and say so
   in the subtitle.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,
   input / output split, and a 30-day input+output sparkline. Totals still
@@ -98,12 +102,10 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   selected provider, with its own `7d` / `30d` / `all` buttons and the active
   period + date range in the header. 7 and 30 days show only that window; all
   time covers full history. Hover shows input+output, cache, total and cost.
-- **Rhythm**: weekday × local-hour heatmap built from OpenCode message
+- **Rhythm**: weekday × local-hour heatmap built from OpenCode and pi
   timestamps (input+output and requests per cell), also filtered by provider,
   with its own `7d` / `30d` / `all` buttons and period + date range in the
-  header. 7 and 30 days are sums over those days; all is full history. `pi`
-  has no hourly timestamps in this view, so it shows a note there while
-  staying available everywhere else.
+  header. 7 and 30 days are sums over those days; all is full history.
 - **Insights**: all-time longest active streak, average input+output and cost
   per active day, peak day, busiest weekday and active days in the last 30,
   laid out in a full-width row with aligned typography.
@@ -138,13 +140,15 @@ downloaded by the page; install those fonts locally for the exact look.
 Provider attribution reads OpenCode's database read-only from
 `${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db` (falling back to
 `opencode-stable.db`). `OPENCODE_DB` can point to a specific database file.
-The same `OPENCODE_DATA_DIR` variable is also used by ccusage; `pi` usage comes
-from ccusage directly.
+pi attribution reads `~/.pi/agent/sessions` (or `PI_AGENT_DIR`) read-only,
+using only assistant messages' provider, model, timestamp and usage; message
+text is never read. The same `OPENCODE_DATA_DIR` variable is also used by
+ccusage; daily totals and costs come from ccusage directly.
 
 Local providers are detected from OpenCode's config (`OPENCODE_CONFIG`,
-`OPENCODE_CONFIG_DIR`, or `~/.config/opencode/opencode.json`/`.jsonc`): a
-provider whose `baseURL` is loopback (`localhost`, `127.*`, `::1`, `*.local`)
-or whose name contains `(local)`. Their models are marked "no price" and cost 0
+`OPENCODE_CONFIG_DIR`, or `~/.config/opencode/opencode.json`/`.jsonc`) and
+from pi's `models.json`: a provider whose `baseURL` is loopback (`localhost`,
+`127.*`, `::1`, `*.local`) or whose name contains `(local)`. Their models are marked "no price" and cost 0
 even when the model name matches a priced model in LiteLLM; a model served
 only locally is removed from the day cost estimate. `--local-providers` /
 `LOCAL_PROVIDERS` adds or overrides provider IDs for setups where the config
@@ -158,19 +162,21 @@ accepted.
 - One `ccusage --json --all --by-agent` call at most per TTL. Reloading within
   the window serves the cached snapshot and does not spawn ccusage again.
 - The server writes no files and keeps no history. The OpenCode lookup is a
-  fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`); its result
-  is merged with the ccusage snapshot in memory. It returns provider/model
-  day totals, per-day hourly buckets for every day in OpenCode's database
-  (hourly/4-hour charts and 7d/30d Rhythm) and all-time weekday/hour
+  fixed read-only SQLite query (`mode=ro`, `PRAGMA query_only=ON`) and the pi
+  lookup reads only provider/model/timestamp/usage fields from session files;
+  their results are merged with the ccusage snapshot in memory. They return
+  provider/model day totals, per-day hourly buckets for every day with
+  timestamps (hourly/4-hour charts and 7d/30d Rhythm) and all-time weekday/hour
   aggregates; message text is never read. ccusage itself maintains a fixed
   pricing cache under `~/.cache/ccusage/http-cache` (about 13 MB, rewritten in
   place).
 - Cost is a ccusage estimate from LiteLLM pricing. Unpriced/local models count
   in tokens and are marked "no price" in the model table/dialog; they are
   excluded from the cost total. Top cards show only the estimated cost.
-- All totals, costs and model rankings include cache read/write tokens; cache
-  categories are hidden from chart bars, meters and heatmaps, and remain in
-  hover tooltips and total token counts.
+- All totals, costs and model rankings include cache read/write tokens; chart
+  bar heights and provider segments include them, while meters and heatmaps
+  show input+output only. Cache categories remain in hover tooltips and total
+  token counts.
 
 ## Security
 

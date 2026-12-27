@@ -76,8 +76,7 @@
           </div>
         </header>
         <div class="legend" aria-hidden="true">
-          <span class="legend-item"><i class="dot dot-input"></i>Input</span>
-          <span class="legend-item"><i class="dot dot-output"></i>Output</span>
+          <span id="chart-legend" style="display:contents"></span>
           <span class="legend-item" id="avg-legend"><i class="line-swatch"></i>7-day average</span>
         </div>
         <div class="chart-wrap">
@@ -130,7 +129,7 @@
         <header class="panel-head">
           <div>
             <h2>Rhythm</h2>
-            <p class="panel-sub" id="rhythm-sub">OpenCode · last 30 days · input + output</p>
+            <p class="panel-sub" id="rhythm-sub">Hourly timestamps · last 30 days · input + output</p>
           </div>
           <div class="segmented segmented-sm" role="group" aria-label="Rhythm period">
             <button type="button" data-rhythm-period="7" aria-pressed="false">7d</button>

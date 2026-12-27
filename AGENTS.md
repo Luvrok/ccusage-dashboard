@@ -34,33 +34,35 @@ packages. Only `ccusage` is an external runtime dependency.
 - `GET /api/usage` runs `ccusage --json --all --by-agent` at most once per TTL
   (`--ttl-seconds`, default 60 s) and caches the snapshot in memory. Fixed argv,
   no shell; request data never reaches it. Only `GET` and `HEAD` exist.
-- Provider attribution uses a fixed read-only SQLite query against OpenCode's
-  database (`OPENCODE_DB`, or `${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db`,
-  falling back to `opencode-stable.db`). OpenCode provider/model daily shares
-  are scaled to the ccusage daily/model totals so provider-filtered sums match
-  the top-level totals. If OpenCode data is unavailable, fall back to the
-  ccusage agent split (`opencode`, `pi`). Only fixed SQL; never read message
-  text or interpolate request data.
-- The same OpenCode rows produce:
+- Provider attribution splits each ccusage agent day by the service provider
+  behind each model (a provider is who serves the request, not the client:
+  `opencode` and `pi` are clients). OpenCode shares come from a fixed
+  read-only SQLite query against its database (`OPENCODE_DB`, or
+  `${OPENCODE_DATA_DIR:-$XDG_DATA_HOME/opencode}/opencode.db`, falling back to
+  `opencode-stable.db`); pi shares come from session files (`PI_AGENT_DIR`, or
+  `~/.pi/agent/sessions`) using only assistant messages' provider, model,
+  timestamp and usage. Shares are scaled to the ccusage daily/model totals so
+  provider-filtered sums match the top-level totals, and slices for the same
+  provider across clients merge into one. Usage with no provider record lands
+  in an `unknown` bucket. Only fixed SQL and fixed session fields; never read
+  message text or interpolate request data.
+- The same rows produce:
   - `hourly`: per local day/provider hourly `input`, `output`, `cacheRead`,
-    `cacheWrite`, `requests` arrays for every day in OpenCode's database;
+    `cacheWrite`, `requests` arrays for every day with timestamps;
   - `rhythm`: per provider all-time weekday (Monday = 0) x local hour arrays
     of `tokens` (input + output) and `requests`.
-- `pi` (and other agents without OpenCode hourly timestamps) has no hourly
-  detail; `pi` still appears in daily totals/models/heatmap. Rhythm shows a
-  note, and hourly views (Today, 7 days, short custom ranges) fall back to
-  daily bars with a subtitle note. Days before OpenCode hourly coverage also
-  fall back to daily bars.
-- Local OpenCode providers (loopback `baseURL` such as `localhost`, `127.*`,
+- Hourly views (Today, 7 days, short custom ranges) fall back to daily bars
+  with a subtitle note when any day with daily tokens lacks hourly data.
+- Local providers (loopback `baseURL` such as `localhost`, `127.*`,
   `::1`, `0.0.0.0`, `host.docker.internal`, `*.local`, or `(local)` in the
   configured name) have cost 0 and models marked `missingPricing` / "no price",
   even when a local model name collides with a priced LiteLLM model. A model
   used only by local providers has its ccusage cost removed from day and total
   estimates. Detection reads OpenCode config (`OPENCODE_CONFIG`,
-  `OPENCODE_CONFIG_DIR`, or `~/.config/opencode/opencode.json`/`.jsonc`);
-  `--local-providers` / `LOCAL_PROVIDERS` adds/overrides IDs where config is
-  not readable (e.g. Docker). Read-only config parsing; never expose or log
-  config contents.
+  `OPENCODE_CONFIG_DIR`, or `~/.config/opencode/opencode.json`/`.jsonc`) and
+  pi's `models.json`; `--local-providers` / `LOCAL_PROVIDERS` adds/overrides
+  IDs where config is not readable (e.g. Docker). Read-only config parsing;
+  never expose or log config contents.
 - Metric cards (`today`, `week`, `month`, `all`) select `selectedWindow`,
   which drives both the chart and the Models panel. Do not bring back the old
   separate chart range buttons.
@@ -84,7 +86,7 @@ packages. Only `ccusage` is an external runtime dependency.
   - `week` and custom ranges of 2–7 days -> four-hour buckets;
   - `month`, `all` and custom ranges > 7 days -> daily bars with 7-day
     rolling average.
-  Hourly/4-hour bars need OpenCode hourly coverage for the selected scope;
+  Hourly/4-hour bars need hourly coverage for the selected scope;
   if any day with daily tokens lacks hourly data, fall back to daily bars with
   `no hourly timestamps` in the subtitle. Hourly tooltips show input, output,
   cache read/write, total and requests; daily tooltips show cost instead of
@@ -94,14 +96,15 @@ packages. Only `ccusage` is an external runtime dependency.
   provider scope, period and date range. Rhythm `7d`/`30d` sums weekday/hour
   buckets from `hourly` in that range; `all` uses the all-time aggregate.
 - Cache read/write tokens count in totals, costs and model rankings. The main
-  chart bar height and 7-day average include total tokens (cache read/write),
-  but cache is not drawn as a bar segment: the fill shows only the input /
-  output split scaled to the total-height bar. Meters, heatmap colors and
-  Insights still exclude cache. Cache remains in hover tooltips (both cache
-  rows always shown, even when zero).
-- Provider filter has `all` plus OpenCode `providerID` buckets and `pi`
-  (legacy UUID provider IDs collapse to `legacy`). When `all` is selected,
-  provider breakdowns are shown where the data supports them.
+  chart bar height and 7-day average include total tokens (cache read/write);
+  bars are stacked by provider, each segment covering that provider's
+  input + output + cache read + cache write (so segments sum to the bar
+  height), ordered largest-first with a legend; a single selected provider is
+  one segment. Meters, heatmap colors and Insights still exclude cache. Cache
+  remains in hover tooltips (both cache rows always shown, even when zero).
+- Provider filter has `all` plus service-provider buckets (legacy UUID provider
+  IDs collapse to `legacy`). When `all` is selected, provider breakdowns are
+  shown where the data supports them.
 - UI strings and docs in English; keep the system font stack (`Noto Sans`,
   `JetBrains Mono` and fallbacks). Footer is only the copyright line.
 - Security invariants: default bind `127.0.0.1:11436`; `Host` validation
@@ -130,8 +133,9 @@ Before calling a UI change done:
 1. Restart the running server so static files/API changes are live.
 2. Check `/api/usage` has the expected fields and no stale data.
 3. Verify in a real browser (Playwright is available in this environment):
-   top periods, chart bars/tooltips, Models, provider filter (including `pi`
-   fallback), calendar Day and Range picks (including cross-month, old day
+   top periods, chart bars/tooltips, Models, provider filter (including pi
+   usage attributed to `llama-swap`, and `unknown` when sources are missing),
+   calendar Day and Range picks (including cross-month, old day
    fallback, Escape/outside close, future days disabled, model dialog in a
    custom selection), lower `7d/30d/all` buttons and subtitles, light/dark
    themes, widths from 1600 down to 390, and zero console errors.
@@ -165,10 +169,11 @@ podman rm -f ccusage-dash-test
   identical when comparing JSON output.
 - Set `TZ` in container/service environments to the user's zone; daily and
   hourly grouping use local time.
-- Docker images need OpenCode's database mounted read-only for provider
-  attribution; local providers also need either the config mount or
-  `LOCAL_PROVIDERS` set.
-- `pi` has no hourly timestamps here; don't fabricate hourly cost/usage for it.
+- Docker images need OpenCode's database and pi's agent directory mounted
+  read-only for provider attribution; local providers also need either the
+  config mounts (`opencode.json`, pi `models.json`) or `LOCAL_PROVIDERS` set.
+- pi hourly detail comes only from its session timestamps; don't fabricate
+  hourly cost/usage for it.
 - The calendar picker and custom day/range selection are client-side only:
   `/api/usage` takes no date parameters; filter the cached snapshot in the
   browser so switching days/ranges does not refetch ccusage.

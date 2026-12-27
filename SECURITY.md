@@ -31,16 +31,18 @@ reviewed.
   `sqlite3` module. The database path comes only from operator environment
   (`OPENCODE_DATA_DIR` / `OPENCODE_DB`), never from HTTP input. Token counts
   are coerced to integers, names are cleaned, and the connection is closed
-  immediately. Provider attribution can be disabled by pointing
-  `OPENCODE_DB` at a missing file: the server then falls back to the ccusage
-  agent split (`opencode`, `pi`).
+  immediately. pi attribution reads session files from `PI_AGENT_DIR`
+  (`~/.pi/agent/sessions` by default) read-only, taking only assistant
+  messages' provider, model, timestamp and usage numbers; message text is
+  never read. Pointing both sources at missing paths degrades attribution to
+  an `unknown` bucket.
 - ccusage itself is run as `ccusage --json --all --by-agent` and its JSON is
   validated before use.
 - Local provider detection reads OpenCode's config (`OPENCODE_CONFIG`,
-  `OPENCODE_CONFIG_DIR` or `~/.config/opencode/opencode.json`/`.jsonc`) as
-  read-only JSON/JSONC. Only provider keys and `baseURL` hosts are inspected
-  to spot loopback endpoints; config contents are never returned by the API
-  or logged. `LOCAL_PROVIDERS` overrides the result.
+  `OPENCODE_CONFIG_DIR` or `~/.config/opencode/opencode.json`/`.jsonc`) and
+  pi's `models.json` as read-only JSON/JSONC. Only provider keys and `baseURL`
+  hosts are inspected to spot loopback endpoints; config contents are never
+  returned by the API or logged. `LOCAL_PROVIDERS` overrides the result.
 - **No command injection**: ccusage is launched with `subprocess.run` and a
   fixed argument list, `shell=False`. No request data reaches the command line
   or the SQLite query.
@@ -143,13 +145,14 @@ Checked locally against a running instance:
   no request parameters, and the browser filters the cached snapshot without
   sending dates, model names or provider choices to the server.
 - Provider attribution: fixed read-only query against OpenCode's SQLite
-  database; with `OPENCODE_DB` pointing to a missing file the server falls back
-  to the agent split (`opencode`, `pi`). With the database mounted read-only in
-  Docker (Podman `--userns=keep-id`) and in the Nix package, the provider list
-  includes `opencode-go`, `opencode`, `llama-swap`, `pi` and the other detected
-  providers; provider token sums equal the ccusage daily totals. Rhythm and
+  database plus read-only pi session fields; with both sources missing the
+  server falls back to an `unknown` bucket. With the data mounted read-only
+  in Docker (Podman `--userns=keep-id`) and in the Nix package, the provider
+  list includes `opencode-go`, `opencode`, `llama-swap`, `rustingstrata` and
+  the other detected providers (clients `opencode` and `pi` are not
+  providers); provider token sums equal the ccusage daily totals. Rhythm and
   the hourly/4-hour charts use the same rows (per-day hourly buckets for
-  every day in OpenCode's database and all-time weekday/hour aggregates only,
+  every day with timestamps and all-time weekday/hour aggregates only,
   no message text); activity heatmap and insights are derived from the cached
   daily snapshot. Local providers
   detected from loopback `baseURL`/`(local)` config entries (or

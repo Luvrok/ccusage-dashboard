@@ -35,6 +35,7 @@
     chartSub: document.getElementById('chart-sub'),
     chartFoot: document.getElementById('chart-foot'),
     avgLegend: document.getElementById('avg-legend'),
+    chartLegend: document.getElementById('chart-legend'),
     chartWrap: document.querySelector('.chart-wrap'),
     tooltip: document.getElementById('tooltip'),
     models: document.getElementById('models'),
@@ -237,7 +238,15 @@
         cacheRead: num(slice.cacheRead),
         cacheWrite: num(slice.cacheWrite),
         cost: num(slice.cost),
-        providers: [{ name: slice.name, total: num(slice.total), cost: num(slice.cost) }],
+        providers: [{
+          name: slice.name,
+          total: num(slice.total),
+          input: num(slice.input),
+          output: num(slice.output),
+          cacheRead: num(slice.cacheRead),
+          cacheWrite: num(slice.cacheWrite),
+          cost: num(slice.cost),
+        }],
         models: slice.models || [],
       };
     });
@@ -785,7 +794,17 @@
         fresh: input + output,
         cost: row ? num(row.cost) : 0,
         requests: null,
-        providers: row ? row.providers || [] : [],
+        providers: row
+          ? (row.providers || []).map((item) => ({
+            name: item.name,
+            // stack height is the category sum, not slice.total (which also
+            // carries reasoning tokens)
+            total: item.input !== undefined
+              ? num(item.input) + num(item.output) + num(item.cacheRead) + num(item.cacheWrite)
+              : num(item.total),
+            cost: num(item.cost),
+          }))
+          : [],
       });
     }
     return points;
@@ -886,7 +905,7 @@
       ['cache', 'cache read', p.cacheRead],
       ['write', 'cache write', p.cacheWrite],
     ].map(([cls, label, value]) => `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
-    const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · fill is input / output</div>`;
+    const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · stacked by provider</div>`;
     const providers = state.selectedProvider === 'all'
       ? p.providers
           .filter((a) => num(a.total) > 0)
@@ -932,19 +951,20 @@
     els.chartTitle.textContent = mode === 'hour' ? 'Tokens by hour' : mode === 'bucket' ? 'Tokens by 4 hours' : 'Tokens by day';
     const rangeText = `${selectionTitle(win)} · ${rangeLabel(win)}`;
     const granularity = mode === 'hour' ? 'hourly' : mode === 'bucket' ? '4-hour buckets' : 'daily';
-    const opencodeNote = (mode === 'hour' || mode === 'bucket') && state.selectedProvider === 'all'
-      ? ' · OpenCode hourly'
+    const hourlyNote = (mode === 'hour' || mode === 'bucket') && state.selectedProvider === 'all'
+      ? ' · hourly timestamps'
       : '';
     const wantsHourly = win === 'today' || win === 'week' || (win === 'custom' && customCount !== null && customCount <= 7);
     const fallbackNote = mode === 'day' && wantsHourly ? ' · no hourly timestamps' : '';
     if (!points.length || points.every((p) => p.total <= 0)) {
-      els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · total tokens`;
+      els.chartSub.textContent = `${rangeText} · ${granularity}${hourlyNote}${fallbackNote} · total tokens`;
       els.chart.innerHTML = '<div class="chart-placeholder">no tokens</div>';
       els.chartFoot.textContent = '';
+      if (els.chartLegend) els.chartLegend.innerHTML = '';
       return;
     }
 
-    els.chartSub.textContent = `${rangeText} · ${granularity}${opencodeNote}${fallbackNote} · total tokens`;
+    els.chartSub.textContent = `${rangeText} · ${granularity}${hourlyNote}${fallbackNote} · total tokens`;
 
     const W = Math.max(300, Math.round(els.chart.clientWidth || 760));
     const H = Math.max(220, Math.round(els.chart.clientHeight || 320));
@@ -967,31 +987,46 @@
       grid.push(`<text x="${M.l - 7}" y="${(y + 3.5).toFixed(2)}" text-anchor="end">${label}</text>`);
     }
 
+    // Stack bars by provider (largest first at the bottom), one colour per
+    // provider, stable across the chart. A single selected provider is one
+    // segment in its own colour.
+    const providerTotals = new Map();
+    for (const p of points) {
+      for (const item of p.providers || []) {
+        if (num(item.total) > 0) providerTotals.set(item.name, (providerTotals.get(item.name) || 0) + num(item.total));
+      }
+    }
+    const providerOrder = [...providerTotals.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name]) => name);
+    const providerIndex = new Map(providerOrder.map((name, i) => [name, i]));
+    if (els.chartLegend) {
+      els.chartLegend.innerHTML = providerOrder
+        .map((name) => `<span class="legend-item"><i class="dot" style="background:${AGENT_PALETTE[providerIndex.get(name) % AGENT_PALETTE.length]}"></i>${esc(name)}</span>`)
+        .join('');
+    }
+
     const bars = [];
-    const stack = [
-      ['input', 'input'],
-      ['output', 'output'],
-    ];
     for (let i = 0; i < n; i++) {
       const p = points[i];
       const x = M.l + i * stepX + (stepX - bw) / 2;
       const barH = (p.total / maxVal) * plotH;
-      const fresh = p.input + p.output;
       let acc = 0;
       const segs = [];
-      if (fresh > 0) {
-        for (const [key, cls] of stack) {
-          const value = p[key];
-          if (value <= 0) continue;
-          const h = (value / fresh) * barH;
+      const byName = new Map((p.providers || []).map((item) => [item.name, num(item.total)]));
+      const present = providerOrder.filter((name) => (byName.get(name) || 0) > 0);
+      const presentSum = present.reduce((sum, name) => sum + byName.get(name), 0);
+      if (presentSum > 0) {
+        for (const name of present) {
+          const h = (byName.get(name) / presentSum) * barH;
           const y = M.t + plotH - acc - h;
           const hh = Math.max(h, 0.8);
-          segs.push(`<rect class="bar-seg bar-seg-${cls}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+          segs.push(`<rect class="bar-seg bar-seg-p${providerIndex.get(name) % AGENT_PALETTE.length}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
           acc += h;
         }
       } else if (p.total > 0) {
         const hh = Math.max(barH, 0.8);
-        segs.push(`<rect class="bar-seg bar-seg-cacheWrite" x="${x.toFixed(2)}" y="${(M.t + plotH - hh).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+        segs.push(`<rect class="bar-seg bar-seg-p0" x="${x.toFixed(2)}" y="${(M.t + plotH - hh).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
       }
       const hit = `<rect class="bar-hit" x="${(M.l + i * stepX).toFixed(2)}" y="${M.t}" width="${stepX.toFixed(2)}" height="${plotH}"/>`;
       bars.push(`<g class="bar-group" data-index="${i}">${segs.join('')}${hit}</g>`);
@@ -1274,10 +1309,10 @@
     const data = rhythmDataForSelected(period);
     if (!data) {
       els.rhythmSub.textContent = `${scope} · ${periodText} · no hourly timestamps`;
-      els.rhythm.innerHTML = '<div class="panel-empty">Rhythm uses OpenCode timestamps only</div>';
+      els.rhythm.innerHTML = '<div class="panel-empty">Rhythm uses hourly timestamps only</div>';
       return;
     }
-    els.rhythmSub.textContent = `OpenCode · ${scope} · ${periodText} · input + output`;
+    els.rhythmSub.textContent = `Hourly timestamps · ${scope} · ${periodText} · input + output`;
     const max = Math.max(0, ...data.tokens);
     const level = (value) => {
       if (value <= 0 || max <= 0) return 0;
@@ -1612,7 +1647,7 @@
     els.heatmap.innerHTML = Array.from({ length: 168 }, () => '<span class="heat-cell"></span>').join('');
     els.heatSub.textContent = 'last 30 days · input + output';
     els.rhythm.innerHTML = '<div class="panel-empty">loading ccusage…</div>';
-    els.rhythmSub.textContent = 'OpenCode · last 30 days · input + output';
+    els.rhythmSub.textContent = 'Hourly timestamps · last 30 days · input + output';
     els.insights.innerHTML = '';
     els.insightsSub.textContent = 'all time';
   }
@@ -1657,7 +1692,7 @@
         els.heatmap.innerHTML = '';
         els.heatSub.textContent = 'last 30 days · input + output';
         els.rhythm.innerHTML = '<div class="panel-empty">ccusage failed</div>';
-        els.rhythmSub.textContent = 'OpenCode · last 30 days · input + output';
+        els.rhythmSub.textContent = 'Hourly timestamps · last 30 days · input + output';
         els.insights.innerHTML = '';
         els.insightsSub.textContent = 'all time';
         showBanner(`Failed to get ccusage data: ${message}`, true);

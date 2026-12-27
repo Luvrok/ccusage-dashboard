@@ -1082,6 +1082,16 @@ h1 {
   fill: var(--cache-write);
 }
 
+/* provider stack colours, in chart-legend order */
+.bar-seg-p0 { fill: var(--accent); }
+.bar-seg-p1 { fill: var(--cache-read); }
+.bar-seg-p2 { fill: var(--output); }
+.bar-seg-p3 { fill: var(--cache-write); }
+.bar-seg-p4 { fill: var(--series-5); }
+.bar-seg-p5 { fill: var(--series-6); }
+.bar-seg-p6 { fill: var(--series-7); }
+.bar-seg-p7 { fill: var(--series-8); }
+
 .chart-svg .bar-hit {
   fill: transparent;
   pointer-events: all;
