@@ -1020,9 +1020,11 @@
     ].map(([label, value]) => `<div class="tt-row tt-muted"><span class="tt-label">${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
     const stackedBy = state.selectedProvider !== 'all' && (p.models || []).some((m) => num(m.total) > 0) ? 'model' : 'provider';
     const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · stacked by ${stackedBy}</div>`;
+    // In single-provider mode the bar stacks by model, so the provider
+    // row carries no colour: only models are coloured there.
     const providers = (p.providers || [])
       .filter((a) => num(a.total) > 0)
-      .map((a) => `<div class="tt-row"><span class="tt-label"><i class="dot" style="background:${providerColor(a.name)}"></i>${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
+      .map((a) => `<div class="tt-row"><span class="tt-label">${state.selectedProvider === 'all' ? `<i class="dot" style="background:${providerColor(a.name)}"></i>` : ''}${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
       .join('');
     // Single provider: which models made up this bar, in model colours.
     let modelsBlock = '';
