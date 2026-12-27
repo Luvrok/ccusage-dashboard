@@ -918,25 +918,25 @@
 
   function tooltipHtml(p) {
     const title = pointTitle(p);
+    // Category rows carry no colour: the bars are stacked by provider, not
+    // by input/output/cache. Provider rows use the stable provider colour.
     const rows = [];
-    const add = (cls, label, value) => {
+    const add = (label, value) => {
       if (value > 0) {
-        rows.push(`<div class="tt-row"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
+        rows.push(`<div class="tt-row"><span class="tt-label">${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
       }
     };
-    add('input', 'input', p.input);
-    add('output', 'output', p.output);
+    add('input', p.input);
+    add('output', p.output);
     const cacheRows = [
-      ['cache', 'cache read', p.cacheRead],
-      ['write', 'cache write', p.cacheWrite],
-    ].map(([cls, label, value]) => `<div class="tt-row tt-muted"><span class="tt-label"><i class="dot dot-${cls}"></i>${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
+      ['cache read', p.cacheRead],
+      ['cache write', p.cacheWrite],
+    ].map(([label, value]) => `<div class="tt-row tt-muted"><span class="tt-label">${label}</span><span class="tt-val">${fmtFull(value)}</span></div>`);
     const cache = `${cacheRows.join('')}<div class="tt-note">bar height includes cache · stacked by provider</div>`;
-    const providers = state.selectedProvider === 'all'
-      ? p.providers
-          .filter((a) => num(a.total) > 0)
-          .map((a) => `<div class="tt-row"><span class="tt-label">${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
-          .join('')
-      : '';
+    const providers = (p.providers || [])
+      .filter((a) => num(a.total) > 0)
+      .map((a) => `<div class="tt-row"><span class="tt-label"><i class="dot" style="background:${providerColor(a.name)}"></i>${esc(a.name)}</span><span class="tt-val">${fmtTokens(a.total)}</span></div>`)
+      .join('');
     const requestsRow = p.requests !== null && p.requests !== undefined
       ? `<div class="tt-row tt-muted"><span class="tt-label">requests</span><span class="tt-val">${fmtFull(p.requests)}</span></div>`
       : '';
