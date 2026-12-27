@@ -88,7 +88,8 @@ unit, reverse proxy, Podman note) are in [INSTALL.md](INSTALL.md).
   days are 42 or fewer four-hour buckets, and 30 days, all time and longer
   custom ranges are daily bars with a 7-day rolling average line. The hover
   tooltip still shows input, output, cache read, cache write, total tokens,
-  requests (hourly) and cost (daily). Hourly buckets come from OpenCode and
+  requests (hourly), cost (daily) and the provider breakdown in each
+  provider's stable colour. Hourly buckets come from OpenCode and
   pi timestamps; days without hourly data fall back to daily bars and say so
   in the subtitle.
 - **Model stats on click**: tokens, share, trend, cost, active days, peak,

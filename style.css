@@ -875,20 +875,12 @@ h1 {
   height: 6px;
 }
 
-.dot-cache {
-  background: var(--cache-read);
-}
-
 .dot-input {
   background: var(--input);
 }
 
 .dot-output {
   background: var(--output);
-}
-
-.dot-write {
-  background: var(--cache-write);
 }
 
 /* skeleton */
