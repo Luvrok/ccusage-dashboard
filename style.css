@@ -38,6 +38,14 @@
   --series-6: #86b894;
   --series-7: #b8ad98;
   --series-8: #c9856a;
+  --series-9: #a58bd0;
+  --series-10: #6fc2c9;
+  --series-11: #d7a45a;
+  --series-12: #cf7fb0;
+  --series-13: #8fae5b;
+  --series-14: #9d93c9;
+  --series-15: #d28f8f;
+  --series-16: #77a8c8;
   --heat-0: #25221d;
   --heat-1: #4d3022;
   --heat-2: #7c4220;
@@ -88,6 +96,14 @@
   --series-6: #4d8a66;
   --series-7: #8a7c62;
   --series-8: #a8553a;
+  --series-9: #6f5aa8;
+  --series-10: #1f7f8a;
+  --series-11: #9a6a1c;
+  --series-12: #a3477f;
+  --series-13: #5f7a2c;
+  --series-14: #5c669e;
+  --series-15: #a84545;
+  --series-16: #3f6e8f;
   --heat-0: #e7e0d2;
   --heat-1: #f0d4bc;
   --heat-2: #e2ae82;
@@ -1082,7 +1098,7 @@ h1 {
   fill: var(--cache-write);
 }
 
-/* provider stack colours, in chart-legend order */
+/* stable provider stack colours, matching AGENT_PALETTE in app.js */
 .bar-seg-p0 { fill: var(--accent); }
 .bar-seg-p1 { fill: var(--cache-read); }
 .bar-seg-p2 { fill: var(--output); }
@@ -1091,6 +1107,14 @@ h1 {
 .bar-seg-p5 { fill: var(--series-6); }
 .bar-seg-p6 { fill: var(--series-7); }
 .bar-seg-p7 { fill: var(--series-8); }
+.bar-seg-p8 { fill: var(--series-9); }
+.bar-seg-p9 { fill: var(--series-10); }
+.bar-seg-p10 { fill: var(--series-11); }
+.bar-seg-p11 { fill: var(--series-12); }
+.bar-seg-p12 { fill: var(--series-13); }
+.bar-seg-p13 { fill: var(--series-14); }
+.bar-seg-p14 { fill: var(--series-15); }
+.bar-seg-p15 { fill: var(--series-16); }
 
 .chart-svg .bar-hit {
   fill: transparent;

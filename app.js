@@ -13,13 +13,19 @@
   const PERIOD_TITLE = { '7': 'last 7 days', '30': 'last 30 days', all: 'all time' };
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const AGENT_PALETTE = ['var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
+  const AGENT_PALETTE = [
+    'var(--accent)', 'var(--cache-read)', 'var(--output)', 'var(--cache-write)',
+    'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)',
+    'var(--series-9)', 'var(--series-10)', 'var(--series-11)', 'var(--series-12)',
+    'var(--series-13)', 'var(--series-14)', 'var(--series-15)', 'var(--series-16)',
+  ];
   const THEME_KEY = 'ccusage-dashboard-theme';
 
   const state = {
     data: null,
     viewDays: [],
     providers: [],
+    providerIndex: new Map(),
     selectedProvider: 'all',
     selectedWindow: 'month',
     customRange: null,
@@ -261,14 +267,33 @@
     for (const day of state.data.days) {
       for (const item of day.providers || []) totals.set(item.name, (totals.get(item.name) || 0) + num(item.total));
     }
-    state.providers = [...totals.entries()]
-      .filter(([, value]) => value > 0)
-      .sort((a, b) => b[1] - a[1])
-      .map(([name]) => name);
+    // Stable provider index per snapshot: all-time total descending, then name.
+    // Hourly-only providers (no daily slice) get a stable slot after them.
+    for (const dayEntry of Object.values(state.data.hourly || {})) {
+      for (const name of Object.keys(dayEntry || {})) {
+        if (!totals.has(name)) totals.set(name, 0);
+      }
+    }
+    const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    state.providerIndex = new Map(ordered.map(([name], i) => [name, i]));
+    state.providers = ordered.map(([name, value]) => (value > 0 ? name : null)).filter(Boolean);
     if (state.selectedProvider !== 'all' && !state.providers.includes(state.selectedProvider)) {
       state.selectedProvider = 'all';
     }
     refreshView();
+  }
+
+  function providerColorIndex(name) {
+    const index = state.providerIndex.get(name);
+    return index === undefined ? 0 : index;
+  }
+
+  function providerColor(name) {
+    return AGENT_PALETTE[providerColorIndex(name) % AGENT_PALETTE.length];
+  }
+
+  function providerColorClass(name) {
+    return `bar-seg-p${providerColorIndex(name) % AGENT_PALETTE.length}`;
   }
 
   function windowDays(id) {
@@ -999,10 +1024,9 @@
     const providerOrder = [...providerTotals.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([name]) => name);
-    const providerIndex = new Map(providerOrder.map((name, i) => [name, i]));
     if (els.chartLegend) {
       els.chartLegend.innerHTML = providerOrder
-        .map((name) => `<span class="legend-item"><i class="dot" style="background:${AGENT_PALETTE[providerIndex.get(name) % AGENT_PALETTE.length]}"></i>${esc(name)}</span>`)
+        .map((name) => `<span class="legend-item"><i class="dot" style="background:${providerColor(name)}"></i>${esc(name)}</span>`)
         .join('');
     }
 
@@ -1021,7 +1045,7 @@
           const h = (byName.get(name) / presentSum) * barH;
           const y = M.t + plotH - acc - h;
           const hh = Math.max(h, 0.8);
-          segs.push(`<rect class="bar-seg bar-seg-p${providerIndex.get(name) % AGENT_PALETTE.length}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+          segs.push(`<rect class="bar-seg ${providerColorClass(name)}" x="${x.toFixed(2)}" y="${(y - (hh - h)).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
           acc += h;
         }
       } else if (p.total > 0) {
@@ -1137,19 +1161,21 @@
       els.agents.innerHTML = '';
       return;
     }
-    const entries = [...agg.providers.values()].filter((a) => a.total > 0).sort((a, b) => b.total - a.total);
+    const entries = [...agg.providers.values()]
+      .filter((a) => a.total > 0)
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
     if (!entries.length) {
       els.agents.innerHTML = '';
       return;
     }
     const total = entries.reduce((sum, a) => sum + a.total, 0) || 1;
     const bars = entries
-      .map((a, i) => `<i style="width:${((a.total / total) * 100).toFixed(3)}%;background:${AGENT_PALETTE[i % AGENT_PALETTE.length]}" title="${esc(a.name)}"></i>`)
+      .map((a) => `<i style="width:${((a.total / total) * 100).toFixed(3)}%;background:${providerColor(a.name)}" title="${esc(a.name)}"></i>`)
       .join('');
     const legend = entries
-      .map((a, i) => {
+      .map((a) => {
         const pct = ((a.total / total) * 100).toFixed(1);
-        return `<span><i class="dot" style="background:${AGENT_PALETTE[i % AGENT_PALETTE.length]}"></i>${esc(a.name)} <span class="pct">${pct}% · ${fmtTokens(a.total)}</span></span>`;
+        return `<span><i class="dot" style="background:${providerColor(a.name)}"></i>${esc(a.name)} <span class="pct">${pct}% · ${fmtTokens(a.total)}</span></span>`;
       })
       .join('');
     els.agents.innerHTML = `<div class="agents-head"><span class="agents-title">Providers</span></div>
