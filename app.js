@@ -1050,7 +1050,8 @@
         }
       } else if (p.total > 0) {
         const hh = Math.max(barH, 0.8);
-        segs.push(`<rect class="bar-seg bar-seg-p0" x="${x.toFixed(2)}" y="${(M.t + plotH - hh).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
+        const fallback = state.selectedProvider === 'all' ? 'bar-seg-p0' : providerColorClass(state.selectedProvider);
+        segs.push(`<rect class="bar-seg ${fallback}" x="${x.toFixed(2)}" y="${(M.t + plotH - hh).toFixed(2)}" width="${bw.toFixed(2)}" height="${hh.toFixed(2)}"/>`);
       }
       const hit = `<rect class="bar-hit" x="${(M.l + i * stepX).toFixed(2)}" y="${M.t}" width="${stepX.toFixed(2)}" height="${plotH}"/>`;
       bars.push(`<g class="bar-group" data-index="${i}">${segs.join('')}${hit}</g>`);
